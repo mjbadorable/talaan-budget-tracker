@@ -19,13 +19,21 @@ export const metadata: Metadata = {
   description:
     "Automate your loans, due-date calendar, credit card limits, and weekly/monthly spending reports with zero subscriptions.",
   manifest: "/manifest.webmanifest",
-  icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Talaan",
+  },
+  formatDetection: {
+    telephone: false,
   },
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#faf9f6" },
     { media: "(prefers-color-scheme: dark)", color: "#0e0f10" },

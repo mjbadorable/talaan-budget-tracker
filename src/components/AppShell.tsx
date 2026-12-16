@@ -16,6 +16,7 @@ import {
   Settings,
   Sun,
   Monitor,
+  Share,
   Upload,
   X,
 } from "lucide-react";
@@ -57,6 +58,13 @@ export function AppShell({
   } = useLedger();
   const [showSettings, setShowSettings] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [dismissedIosHint, setDismissedIosHint] = useState(false);
+
+  const showIosInstallBanner =
+    !dismissedIosHint &&
+    typeof window !== "undefined" &&
+    /iPhone|iPad|iPod/i.test(window.navigator.userAgent) &&
+    !(window.navigator as Navigator & { standalone?: boolean }).standalone;
 
   const handleExportBackup = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
@@ -192,8 +200,8 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-4 py-3">
+      {/* Mobile Top Bar (iPhone safe-area aware) */}
+      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <div className="h-6 w-6 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center font-bold text-xs">
             T
@@ -217,11 +225,38 @@ export function AppShell({
           >
             <Settings className="h-4 w-4" />
           </button>
+          {auth.mode === "cloud" && (
+            <button
+              type="button"
+              onClick={auth.signOut}
+              className="rounded-lg p-2 text-[var(--fg-muted)] hover:text-rose-600"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-60 pb-24 md:pb-10">
+      <main className="flex-1 md:pl-60 pb-28 md:pb-10">
+        {showIosInstallBanner && (
+          <div className="md:hidden mx-4 mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[var(--fg-muted)]">
+              <Share className="h-3.5 w-3.5 shrink-0 text-[var(--fg)]" />
+              Tap <strong className="text-[var(--fg)]">Share</strong> &rarr;{" "}
+              <strong className="text-[var(--fg)]">Add to Home Screen</strong> for full-screen app mode.
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissedIosHint(true)}
+              className="p-1 text-[var(--fg-muted)]"
+              aria-label="Dismiss install hint"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         <div className="mx-auto max-w-4xl px-4 sm:px-6 py-6">{children}</div>
       </main>
 
@@ -230,15 +265,15 @@ export function AppShell({
         type="button"
         onClick={onOpenQuickLog}
         aria-label="Quick Log Transaction"
-        className="md:hidden fixed right-4 bottom-20 z-30 h-12 w-12 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg flex items-center justify-center"
+        className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 h-12 w-12 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg flex items-center justify-center active:scale-95 transition-transform duration-150"
       >
         <Plus className="h-5 w-5" />
       </button>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (iPhone Home Indicator safe-area) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-2 py-1.5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
         <div className="grid grid-cols-5">
           {NAV_ITEMS.map((item) => {
@@ -249,7 +284,7 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium ${
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium active:scale-95 transition-transform duration-150 ${
                   active ? "text-[var(--fg)]" : "text-[var(--fg-muted)]"
                 }`}
               >

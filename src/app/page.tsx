@@ -9,8 +9,10 @@ import { CalendarView } from "@/components/CalendarView";
 import { AccountsView } from "@/components/AccountsView";
 import { ReportsView } from "@/components/ReportsView";
 import { QuickLogModal } from "@/components/QuickLogModal";
+import { useLedger } from "@/lib/store";
 
 export default function TalaanPage() {
+  const { hydrated, cloudConfigured } = useLedger();
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [quickLogOpen, setQuickLogOpen] = useState(false);
 
@@ -20,16 +22,26 @@ export default function TalaanPage() {
       onSelectTab={setActiveTab}
       onOpenQuickLog={() => setQuickLogOpen(true)}
     >
-      {activeTab === "home" && (
-        <HomeView
-          onOpenQuickLog={() => setQuickLogOpen(true)}
-          onNavigate={setActiveTab}
-        />
+      {cloudConfigured && !hydrated ? (
+        <div className="space-y-4 animate-pulse" aria-label="Loading ledger">
+          <div className="h-44 rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
+          <div className="h-12 rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
+          <div className="h-56 rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
+        </div>
+      ) : (
+        <>
+          {activeTab === "home" && (
+            <HomeView
+              onOpenQuickLog={() => setQuickLogOpen(true)}
+              onNavigate={setActiveTab}
+            />
+          )}
+          {activeTab === "loans" && <LoansView />}
+          {activeTab === "calendar" && <CalendarView />}
+          {activeTab === "accounts" && <AccountsView />}
+          {activeTab === "reports" && <ReportsView />}
+        </>
       )}
-      {activeTab === "loans" && <LoansView />}
-      {activeTab === "calendar" && <CalendarView />}
-      {activeTab === "accounts" && <AccountsView />}
-      {activeTab === "reports" && <ReportsView />}
 
       <QuickLogModal
         open={quickLogOpen}

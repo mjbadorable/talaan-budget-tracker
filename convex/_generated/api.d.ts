@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as crons from "../crons.js";
 import type * as ledger from "../ledger.js";
 import type * as reminders from "../reminders.js";
 
@@ -18,6 +19,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  crons: typeof crons;
   ledger: typeof ledger;
   reminders: typeof reminders;
 }>;

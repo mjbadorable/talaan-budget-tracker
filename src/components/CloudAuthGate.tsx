@@ -230,6 +230,51 @@ function useGoogleConvexAuth() {
   );
 }
 
+class CloudSessionErrorBoundary extends React.Component<
+  { onSignOut: () => void; children: React.ReactNode },
+  { errorMessage: string | null }
+> {
+  constructor(props: { onSignOut: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { errorMessage: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { errorMessage: error?.message || "Session error" };
+  }
+
+  render() {
+    if (this.state.errorMessage) {
+      const isForbidden = this.state.errorMessage.toLowerCase().includes("forbidden");
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--fg)] px-4">
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4 shadow-xs">
+            <h1 className="text-base font-semibold tracking-tight">
+              {isForbidden ? "Private Ledger Access Restricted" : "Session Expired"}
+            </h1>
+            <p className="text-xs text-[var(--fg-muted)] leading-relaxed">
+              {isForbidden
+                ? "This Google account is not allowlisted for this Talaan ledger. Sign out and choose your authorized Google account."
+                : "Your Google session expired or could not reach Convex Cloud. Sign in again to continue."}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ errorMessage: null });
+                this.props.onSignOut();
+              }}
+              className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
+            >
+              Sign in again
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function CloudAuthGate({ children }: { children: React.ReactNode }) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim() ?? "";
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
@@ -272,9 +317,11 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
         signOut,
       }}
     >
-      <ConvexProviderWithAuth client={client} useAuth={useGoogleConvexAuth}>
-        {children}
-      </ConvexProviderWithAuth>
+      <CloudSessionErrorBoundary onSignOut={signOut}>
+        <ConvexProviderWithAuth client={client} useAuth={useGoogleConvexAuth}>
+          {children}
+        </ConvexProviderWithAuth>
+      </CloudSessionErrorBoundary>
     </AuthContext.Provider>
   );
 }
