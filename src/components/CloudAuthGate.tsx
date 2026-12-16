@@ -291,19 +291,25 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
 
   const payload = useMemo(() => (token ? decodeJwtPayload(token) : null), [token]);
 
-  // No Convex URL configured -> run seamlessly in Local Mode
+  // Always show the Landing & Google Sign-In screen first by default
+  if (!token) {
+    return <GoogleSignInScreen clientId={googleClientId} />;
+  }
+
+  // If signed in with Google but NEXT_PUBLIC_CONVEX_URL is not configured, run in Local Mode
   if (!convexUrl) {
     return (
       <AuthContext.Provider
-        value={{ mode: "local", email: null, name: null, signOut }}
+        value={{
+          mode: "local",
+          email: payload?.email ?? null,
+          name: payload?.name ?? null,
+          signOut,
+        }}
       >
         {children}
       </AuthContext.Provider>
     );
-  }
-
-  if (!token) {
-    return <GoogleSignInScreen clientId={googleClientId} />;
   }
 
   const client = getConvexClient(convexUrl);
