@@ -17,6 +17,7 @@ const TOKEN_STORAGE_KEY = "talaan_google_id_token";
 interface GoogleJwtPayload {
   email?: string;
   name?: string;
+  picture?: string;
   exp?: number;
 }
 
@@ -24,6 +25,7 @@ export interface AuthSession {
   mode: "cloud" | "local";
   email: string | null;
   name: string | null;
+  picture: string | null;
   signOut: () => void;
 }
 
@@ -31,6 +33,7 @@ const AuthContext = createContext<AuthSession>({
   mode: "local",
   email: null,
   name: null,
+  picture: null,
   signOut: () => {},
 });
 
@@ -304,6 +307,7 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
           mode: "local",
           email: payload?.email ?? null,
           name: payload?.name ?? null,
+          picture: payload?.picture ?? null,
           signOut,
         }}
       >
@@ -320,6 +324,7 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
         mode: "cloud",
         email: payload?.email ?? null,
         name: payload?.name ?? null,
+        picture: payload?.picture ?? null,
         signOut,
       }}
     >
