@@ -1,0 +1,362 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  BarChart3,
+  CalendarDays,
+  Cloud,
+  CreditCard,
+  Download,
+  HardDrive,
+  Home,
+  Layers,
+  Moon,
+  Plus,
+  Settings,
+  Sun,
+  Monitor,
+  Upload,
+  X,
+} from "lucide-react";
+import { useLedger } from "@/lib/store";
+
+export type NavTab = "home" | "loans" | "calendar" | "accounts" | "reports";
+
+interface AppShellProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  onOpenQuickLog: () => void;
+  children: React.ReactNode;
+}
+
+const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "home", label: "Home", icon: Home },
+  { id: "loans", label: "Loans", icon: Layers },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "accounts", label: "Cards", icon: CreditCard },
+  { id: "reports", label: "Reports", icon: BarChart3 },
+];
+
+export function AppShell({
+  activeTab,
+  onSelectTab,
+  onOpenQuickLog,
+  children,
+}: AppShellProps) {
+  const {
+    state,
+    today,
+    updateSettings,
+    resetToEmpty,
+    loadSampleData,
+    importBackupJSON,
+    cloudConfigured,
+  } = useLedger();
+  const [showSettings, setShowSettings] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
+  const handleExportBackup = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `talaan-backup-${today}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupNotice("Backup exported.");
+  };
+
+  const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = importBackupJSON(text);
+    setBackupNotice(res.ok ? "Backup restored successfully." : (res.error ?? "Import failed."));
+    e.target.value = "";
+  };
+
+  const cycleTheme = () => {
+    const order = ["system", "light", "dark"] as const;
+    const idx = order.indexOf(state.settings.theme);
+    const next = order[(idx + 1) % order.length];
+    updateSettings({ theme: next });
+  };
+
+  const ThemeIcon =
+    state.settings.theme === "dark"
+      ? Moon
+      : state.settings.theme === "light"
+        ? Sun
+        : Monitor;
+
+  return (
+    <div className="min-h-screen flex flex-col md:flex-row bg-[var(--bg)] text-[var(--fg)]">
+      {/* Desktop Slim Sidebar */}
+      <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 border-r border-[var(--border)] bg-[var(--surface)] px-4 py-5 justify-between">
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2">
+            <div className="h-7 w-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center font-bold text-sm">
+              T
+            </div>
+            <div>
+              <p className="text-sm font-semibold tracking-tight leading-none">
+                Talaan
+              </p>
+              <p className="text-[11px] text-[var(--fg-muted)] mt-0.5">
+                Loan & Budget Ledger
+              </p>
+            </div>
+          </div>
+
+          <nav className="space-y-1" aria-label="Main navigation">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectTab(item.id)}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+                    active
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-2 pt-4 border-t border-[var(--border)]">
+          <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-[var(--fg-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              {cloudConfigured ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-emerald-500" />
+                  Convex Cloud
+                </>
+              ) : (
+                <>
+                  <HardDrive className="h-3.5 w-3.5" />
+                  Local Mode
+                </>
+              )}
+            </span>
+            <span
+              className={`h-2 w-2 rounded-full ${
+                cloudConfigured ? "bg-emerald-500" : "bg-amber-500"
+              }`}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={cycleTheme}
+            className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ThemeIcon className="h-3.5 w-3.5" />
+              Theme
+            </span>
+            <span className="capitalize">{state.settings.theme}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Payday & Data
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Top Bar */}
+      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-4 py-3">
+        <div className="flex items-center gap-2">
+          <div className="h-6 w-6 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center font-bold text-xs">
+            T
+          </div>
+          <span className="text-sm font-semibold tracking-tight">Talaan</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={cycleTheme}
+            className="rounded-lg p-2 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            aria-label="Cycle theme"
+          >
+            <ThemeIcon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className="rounded-lg p-2 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            aria-label="Settings"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 md:pl-60 pb-24 md:pb-10">
+        <div className="mx-auto max-w-4xl px-4 sm:px-6 py-6">{children}</div>
+      </main>
+
+      {/* Mobile Floating Quick Log Button */}
+      <button
+        type="button"
+        onClick={onOpenQuickLog}
+        aria-label="Quick Log Transaction"
+        className="md:hidden fixed right-4 bottom-20 z-30 h-12 w-12 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg flex items-center justify-center"
+      >
+        <Plus className="h-5 w-5" />
+      </button>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-2 py-1.5"
+      >
+        <div className="grid grid-cols-5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium ${
+                  active ? "text-[var(--fg)]" : "text-[var(--fg-muted)]"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Settings Modal */}
+      {showSettings && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold">Payday & Data Settings</h2>
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--fg-muted)]">
+                Payday Cycle (for Safe to Spend)
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ payCycle: "semi_monthly", payDays: [15, 30] })
+                  }
+                  className={`rounded-xl border py-2 ${
+                    state.settings.payCycle === "semi_monthly"
+                      ? "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)]"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  15th & 30th
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ payCycle: "monthly", payDays: [30] })
+                  }
+                  className={`rounded-xl border py-2 ${
+                    state.settings.payCycle === "monthly"
+                      ? "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)]"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  Monthly (30th)
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[var(--border)] space-y-2">
+              <p className="text-xs font-medium text-[var(--fg-muted)]">
+                Backup & Restore (.JSON)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export
+                </button>
+                <label className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] py-2 text-xs font-medium hover:bg-[var(--surface-muted)] cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  Restore
+                  <input
+                    type="file"
+                    accept="application/json"
+                    onChange={handleImportBackup}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              {backupNotice && (
+                <p className="text-[11px] text-[var(--fg-muted)]">{backupNotice}</p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-[var(--border)] space-y-2">
+              <p className="text-xs font-medium text-[var(--fg-muted)]">
+                Workspace Data ({cloudConfigured ? "Convex Cloud" : "Local Browser Storage"})
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetToEmpty();
+                    setShowSettings(false);
+                  }}
+                  className="rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 py-2 text-xs font-medium hover:bg-rose-500/10"
+                >
+                  Start Blank
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadSampleData();
+                    setShowSettings(false);
+                  }}
+                  className="rounded-xl border border-[var(--border)] py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                >
+                  Load Sample
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

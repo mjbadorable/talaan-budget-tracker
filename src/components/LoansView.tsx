@@ -1,0 +1,585 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  computeLoanSummary,
+  formatPHP,
+  generateLoanSchedule,
+  parsePHPToCents,
+} from "@/lib/finance";
+import { useLedger } from "@/lib/store";
+import type { LoanKind } from "@/lib/types";
+
+export function LoansView() {
+  const { state, today, addLoan, deleteLoan, markLoanPaid, undoLoanPayment } =
+    useLedger();
+
+  const [tab, setTab] = useState<"my_loans" | "receivable" | "completed">("my_loans");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+
+  // Add Loan form state
+  const [kind, setKind] = useState<LoanKind>("installment");
+  const [title, setTitle] = useState("");
+  const [counterparty, setCounterparty] = useState("");
+  const [monthlyStr, setMonthlyStr] = useState("");
+  const [totalTerms, setTotalTerms] = useState("12");
+  const [paidTerms, setPaidTerms] = useState("0");
+  const [dueDay, setDueDay] = useState("15");
+  const [startDate, setStartDate] = useState(today);
+  const [defaultAccountId, setDefaultAccountId] = useState(
+    state.accounts.find((a) => !a.isArchived && a.type !== "credit_card")?.id ?? ""
+  );
+  const [linkedCardId, setLinkedCardId] = useState(
+    state.accounts.find((a) => !a.isArchived && a.type === "credit_card")?.id ?? ""
+  );
+  const [note, setNote] = useState("");
+
+  const activeAccounts = useMemo(
+    () => state.accounts.filter((a) => !a.isArchived),
+    [state.accounts]
+  );
+  const creditCards = useMemo(
+    () => activeAccounts.filter((a) => a.type === "credit_card"),
+    [activeAccounts]
+  );
+  const liquidAccounts = useMemo(
+    () => activeAccounts.filter((a) => a.type !== "credit_card"),
+    [activeAccounts]
+  );
+
+  const metrics = useMemo(() => {
+    const activeDebt = state.loans.filter(
+      (l) => l.status === "active" && l.kind !== "receivable"
+    );
+    const totalRemainingCents = activeDebt.reduce(
+      (sum, l) => sum + computeLoanSummary(l, today).remainingBalanceCents,
+      0
+    );
+    const monthlyLoadCents = activeDebt.reduce(
+      (sum, l) => sum + l.monthlyAmountCents,
+      0
+    );
+    const debtFreeDate = activeDebt.reduce<string | null>((latest, l) => {
+      const payoff = computeLoanSummary(l, today).payoffDate;
+      if (!latest || payoff > latest) return payoff;
+      return latest;
+    }, null);
+
+    return {
+      activeCount: activeDebt.length,
+      totalRemainingCents,
+      monthlyLoadCents,
+      debtFreeDate,
+    };
+  }, [state.loans, today]);
+
+  const filteredLoans = useMemo(() => {
+    if (tab === "completed") {
+      return state.loans.filter((l) => l.status === "completed");
+    }
+    if (tab === "receivable") {
+      return state.loans.filter(
+        (l) => l.status === "active" && l.kind === "receivable"
+      );
+    }
+    return state.loans.filter(
+      (l) => l.status === "active" && l.kind !== "receivable"
+    );
+  }, [state.loans, tab]);
+
+  const handleAddLoan = (e: React.FormEvent) => {
+    e.preventDefault();
+    const monthlyAmountCents = parsePHPToCents(monthlyStr);
+    const terms = Math.max(1, Number.parseInt(totalTerms, 10) || 1);
+    const paid = Math.max(0, Math.min(terms, Number.parseInt(paidTerms, 10) || 0));
+    const day = Math.max(1, Math.min(31, Number.parseInt(dueDay, 10) || 15));
+    if (!title.trim() || !counterparty.trim() || monthlyAmountCents <= 0) return;
+
+    addLoan({
+      kind,
+      title: title.trim(),
+      counterparty: counterparty.trim(),
+      principalCents: monthlyAmountCents * terms,
+      monthlyAmountCents,
+      totalTerms: terms,
+      paidTerms: paid,
+      dueDay: day,
+      startDate,
+      defaultAccountId: defaultAccountId || liquidAccounts[0]?.id,
+      linkedCardId: kind === "cc_installment" ? linkedCardId || creditCards[0]?.id : undefined,
+      note: note.trim() || undefined,
+    });
+
+    setTitle("");
+    setCounterparty("");
+    setMonthlyStr("");
+    setPaidTerms("0");
+    setNote("");
+    setShowAdd(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Loans & Installments</h1>
+          <p className="text-xs text-[var(--fg-muted)] mt-0.5">
+            Set once, track progress automatically, and mark terms paid in one tap.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAdd(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
+        >
+          <Plus className="h-4 w-4" />
+          Add Loan
+        </button>
+      </div>
+
+      {/* 4-Metric Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-xs text-[var(--fg-muted)]">Active Loans</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">{metrics.activeCount}</p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-xs text-[var(--fg-muted)]">Total Remaining</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">
+            {formatPHP(metrics.totalRemainingCents)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-xs text-[var(--fg-muted)]">Monthly Load</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">
+            {formatPHP(metrics.monthlyLoadCents)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-xs text-[var(--fg-muted)]">Debt-Free Date</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">
+            {metrics.debtFreeDate ?? "Debt Free"}
+          </p>
+        </div>
+      </div>
+
+      {/* Segmented Tabs */}
+      <div className="inline-flex rounded-xl bg-[var(--surface-muted)] p-1 text-xs font-medium">
+        {(
+          [
+            ["my_loans", "My Loans"],
+            ["receivable", "Owed to Me"],
+            ["completed", "Completed"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
+              tab === key
+                ? "bg-[var(--surface)] text-[var(--fg)] shadow-xs"
+                : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Loan Cards */}
+      {filteredLoans.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
+          No entries in this tab yet. Click <strong>+ Add Loan</strong> to track one.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredLoans.map((loan) => {
+            const summary = computeLoanSummary(
+              loan,
+              today,
+              state.settings.reminderLeadDays
+            );
+            const payments = state.loanPayments.filter((p) => p.loanId === loan.id);
+            const latestPayment = payments[0];
+            const isExpanded = expandedId === loan.id;
+            const payAccountId =
+              loan.defaultAccountId ?? liquidAccounts[0]?.id ?? activeAccounts[0]?.id;
+
+            return (
+              <article
+                key={loan.id}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-semibold tracking-tight">
+                        {loan.title}
+                      </h2>
+                      <span className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
+                        {loan.kind === "cc_installment"
+                          ? "CC Installment"
+                          : loan.kind === "receivable"
+                            ? "Owed to Me"
+                            : "Fixed Loan"}
+                      </span>
+                      {summary.dueStatus === "overdue" && (
+                        <span className="rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 px-2 py-0.5 text-[11px] font-medium">
+                          Overdue
+                        </span>
+                      )}
+                      {summary.dueStatus === "due_soon" && (
+                        <span className="rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[11px] font-medium">
+                          Due soon
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--fg-muted)] mt-1">
+                      {loan.counterparty} &middot; Due every day {loan.dueDay}
+                      {summary.nextDueDate
+                        ? ` · Next due: ${summary.nextDueDate}`
+                        : " · Fully settled"}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!summary.isCompleted && (
+                      <button
+                        type="button"
+                        disabled={!payAccountId}
+                        onClick={() =>
+                          payAccountId && markLoanPaid(loan.id, payAccountId)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-3.5 py-2 text-xs font-medium hover:opacity-90 transition-opacity duration-150 disabled:opacity-40"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {loan.kind === "receivable" ? "Mark Received" : "Mark Paid"}
+                      </button>
+                    )}
+                    {latestPayment && (
+                      <button
+                        type="button"
+                        onClick={() => undoLoanPayment(latestPayment.id)}
+                        title="Undo latest payment"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-2 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] transition-colors duration-150"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Undo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteLoan(loan.id)}
+                      aria-label="Delete loan"
+                      className="rounded-xl border border-[var(--border)] p-2 text-[var(--fg-muted)] hover:text-rose-600 transition-colors duration-150"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Progress Bar & Counts */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium tabular-nums">
+                      {loan.paidTerms} of {loan.totalTerms} paid{" "}
+                      <span className="text-[var(--fg-muted)] font-normal">
+                        ({summary.remainingTerms} remaining)
+                      </span>
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {summary.progressPct}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-200"
+                      style={{ width: `${summary.progressPct}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-xs tabular-nums">
+                    <div>
+                      <span className="text-[var(--fg-muted)] block">Monthly</span>
+                      <span className="font-semibold">
+                        {formatPHP(loan.monthlyAmountCents)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--fg-muted)] block">Total Paid</span>
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                        {formatPHP(summary.totalPaidCents)}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[var(--fg-muted)] block">Remaining</span>
+                      <span className="font-semibold">
+                        {formatPHP(summary.remainingBalanceCents)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Expandable Schedule */}
+                <div className="pt-2 border-t border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : loan.id)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--fg-muted)] hover:text-[var(--fg)] transition-colors duration-150"
+                  >
+                    {isExpanded ? (
+                      <>
+                        Hide schedule <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        View {loan.totalTerms}-month schedule <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                      {generateLoanSchedule(
+                        loan,
+                        today,
+                        state.settings.reminderLeadDays
+                      ).map((slot) => (
+                        <div
+                          key={slot.termNumber}
+                          className={`rounded-xl border p-2.5 text-xs tabular-nums ${
+                            slot.status === "paid"
+                              ? "border-emerald-500/30 bg-emerald-500/5"
+                              : slot.status === "overdue"
+                                ? "border-rose-500/40 bg-rose-500/5"
+                                : "border-[var(--border)] bg-[var(--bg)]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-medium">
+                            <span>#{slot.termNumber}</span>
+                            <span className="capitalize text-[10px] text-[var(--fg-muted)]">
+                              {slot.status.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                            {slot.dueDate}
+                          </p>
+                          <p className="font-medium mt-0.5">
+                            {formatPHP(slot.amountCents)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add Loan Modal */}
+      {showAdd && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Loan"
+        >
+          <div className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold tracking-tight">Add Loan / Installment</h2>
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddLoan} className="space-y-3.5">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-muted)] p-1 text-xs font-medium">
+                {(
+                  [
+                    ["installment", "Fixed Loan"],
+                    ["cc_installment", "CC Installment"],
+                    ["receivable", "Owed to Me"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKind(k)}
+                    className={`rounded-lg py-1.5 transition-colors duration-150 ${
+                      kind === k
+                        ? "bg-[var(--surface)] text-[var(--fg)] shadow-xs"
+                        : "text-[var(--fg-muted)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Loan Name</label>
+                  <input
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. GLoan, Laptop 0%"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">
+                    {kind === "receivable" ? "Person" : "Lender / Merchant"}
+                  </label>
+                  <input
+                    required
+                    value={counterparty}
+                    onChange={(e) => setCounterparty(e.target.value)}
+                    placeholder={kind === "receivable" ? "e.g. Mark" : "e.g. BPI, Shopee"}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Monthly (₱)</label>
+                  <input
+                    required
+                    inputMode="decimal"
+                    value={monthlyStr}
+                    onChange={(e) => setMonthlyStr(e.target.value)}
+                    placeholder="2500"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Total Terms</label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={360}
+                    value={totalTerms}
+                    onChange={(e) => setTotalTerms(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Already Paid</label>
+                  <input
+                    required
+                    type="number"
+                    min={0}
+                    value={paidTerms}
+                    onChange={(e) => setPaidTerms(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">First Due Date</label>
+                  <input
+                    required
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      const d = Number(e.target.value.slice(8, 10));
+                      if (d >= 1 && d <= 31) setDueDay(String(d));
+                    }}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Monthly Due Day (1-31)</label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={dueDay}
+                    onChange={(e) => setDueDay(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">
+                    {kind === "receivable" ? "Deposit Wallet" : "Default Payment Wallet"}
+                  </label>
+                  <select
+                    value={defaultAccountId}
+                    onChange={(e) => setDefaultAccountId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  >
+                    {liquidAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {kind === "cc_installment" && (
+                  <div>
+                    <label className="block text-xs text-[var(--fg-muted)] mb-1">Linked Credit Card</label>
+                    <select
+                      value={linkedCardId}
+                      onChange={(e) => setLinkedCardId(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                    >
+                      {creditCards.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs text-[var(--fg-muted)] mb-1">Note (optional)</label>
+                <input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Account number or reminder"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
+              >
+                Save Loan Schedule
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

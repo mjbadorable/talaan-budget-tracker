@@ -1,0 +1,768 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
+import { addMonthsClamped, getManilaToday } from "./finance";
+import type {
+  Account,
+  BudgetCap,
+  BudgetPeriod,
+  Loan,
+  LoanPayment,
+  Transaction,
+  UserSettings,
+} from "./types";
+
+export interface LedgerState {
+  accounts: Account[];
+  loans: Loan[];
+  loanPayments: LoanPayment[];
+  transactions: Transaction[];
+  budgets: BudgetCap[];
+  settings: UserSettings;
+}
+
+const STORAGE_KEY = "talaan_ledger_v1";
+
+function createId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function createSampleSeedState(anchorDate?: string): LedgerState {
+  const today = anchorDate ?? getManilaToday();
+  const [year, month] = today.split("-").map(Number);
+  const ym = (offsetMonths: number, day: number) => {
+    const base = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-01`;
+    return addMonthsClamped(base, offsetMonths, day);
+  };
+
+  const accounts: Account[] = [
+    {
+      id: "acc_bpi",
+      name: "BPI Savings",
+      type: "bank",
+      balanceCents: 2450000,
+      isArchived: false,
+    },
+    {
+      id: "acc_gcash",
+      name: "GCash",
+      type: "ewallet",
+      balanceCents: 485000,
+      isArchived: false,
+    },
+    {
+      id: "acc_cash",
+      name: "Cash on Hand",
+      type: "cash",
+      balanceCents: 165000,
+      isArchived: false,
+    },
+    {
+      id: "acc_bdo_cc",
+      name: "BDO Visa Classic",
+      type: "credit_card",
+      balanceCents: 1850000,
+      creditLimitCents: 5000000,
+      statementDay: 5,
+      dueDay: 25,
+      utilizationWarnPct: 30,
+      isArchived: false,
+    },
+    {
+      id: "acc_ub_cc",
+      name: "UnionBank Rewards",
+      type: "credit_card",
+      balanceCents: 620000,
+      creditLimitCents: 3500000,
+      statementDay: 12,
+      dueDay: 28,
+      utilizationWarnPct: 30,
+      isArchived: false,
+    },
+  ];
+
+  const loans: Loan[] = [
+    {
+      id: "loan_bpi",
+      kind: "installment",
+      title: "BPI Personal Loan",
+      counterparty: "BPI",
+      principalCents: 3600000,
+      monthlyAmountCents: 325000,
+      totalTerms: 12,
+      paidTerms: 5,
+      dueDay: 20,
+      startDate: ym(-5, 20),
+      defaultAccountId: "acc_bpi",
+      status: "active",
+      note: "Auto-debit reference #BPI-409",
+    },
+    {
+      id: "loan_spay",
+      kind: "installment",
+      title: "SPayLater — Desk Setup",
+      counterparty: "Shopee",
+      principalCents: 900000,
+      monthlyAmountCents: 158000,
+      totalTerms: 6,
+      paidTerms: 4,
+      dueDay: 15,
+      startDate: ym(-4, 15),
+      defaultAccountId: "acc_gcash",
+      status: "active",
+    },
+    {
+      id: "loan_mac",
+      kind: "cc_installment",
+      title: "Laptop 0% Installment",
+      counterparty: "Power Mac Center",
+      principalCents: 4800000,
+      monthlyAmountCents: 400000,
+      totalTerms: 12,
+      paidTerms: 7,
+      dueDay: 25,
+      startDate: ym(-7, 25),
+      defaultAccountId: "acc_bpi",
+      linkedCardId: "acc_bdo_cc",
+      status: "active",
+      note: "Billed on BDO Visa Classic",
+    },
+    {
+      id: "loan_recv_1",
+      kind: "receivable",
+      title: "Concert Ticket Split",
+      counterparty: "Mark",
+      principalCents: 450000,
+      monthlyAmountCents: 150000,
+      totalTerms: 3,
+      paidTerms: 1,
+      dueDay: 22,
+      startDate: ym(-1, 22),
+      defaultAccountId: "acc_gcash",
+      status: "active",
+      note: "Pays via GCash every 22nd",
+    },
+  ];
+
+  const transactions: Transaction[] = [
+    {
+      id: "tx_1",
+      type: "income",
+      amountCents: 2800000,
+      category: "Salary",
+      accountId: "acc_bpi",
+      occurredOn: ym(0, 15),
+      note: "Mid-month salary",
+    },
+    {
+      id: "tx_2",
+      type: "expense",
+      amountCents: 24500,
+      category: "Food",
+      accountId: "acc_gcash",
+      occurredOn: today,
+      note: "Jollibee lunch",
+    },
+    {
+      id: "tx_3",
+      type: "expense",
+      amountCents: 18000,
+      category: "Food",
+      accountId: "acc_cash",
+      occurredOn: today,
+      note: "Iced coffee",
+    },
+    {
+      id: "tx_4",
+      type: "expense",
+      amountCents: 32000,
+      category: "Transport",
+      accountId: "acc_gcash",
+      occurredOn: ym(0, Math.max(1, Number(today.slice(8, 10)) - 1)),
+      note: "Grab to office",
+    },
+    {
+      id: "tx_5",
+      type: "expense",
+      amountCents: 185000,
+      category: "Groceries",
+      accountId: "acc_bdo_cc",
+      occurredOn: ym(0, Math.max(1, Number(today.slice(8, 10)) - 2)),
+      note: "Weekly groceries",
+    },
+    {
+      id: "tx_6",
+      type: "expense",
+      amountCents: 95000,
+      category: "Food",
+      accountId: "acc_gcash",
+      occurredOn: ym(0, Math.max(1, Number(today.slice(8, 10)) - 8)),
+      note: "Last week dining",
+    },
+  ];
+
+  const budgets: BudgetCap[] = [
+    { id: "bud_w_food", category: "Food", period: "weekly", limitCents: 150000 },
+    { id: "bud_w_trans", category: "Transport", period: "weekly", limitCents: 80000 },
+    { id: "bud_w_groc", category: "Groceries", period: "weekly", limitCents: 250000 },
+    { id: "bud_m_food", category: "Food", period: "monthly", limitCents: 600000 },
+    { id: "bud_m_trans", category: "Transport", period: "monthly", limitCents: 300000 },
+    { id: "bud_m_groc", category: "Groceries", period: "monthly", limitCents: 900000 },
+    { id: "bud_m_bills", category: "Bills & Utilities", period: "monthly", limitCents: 450000 },
+  ];
+
+  const settings: UserSettings = {
+    payCycle: "semi_monthly",
+    payDays: [15, 30],
+    reminderLeadDays: 3,
+    theme: "system",
+  };
+
+  return {
+    accounts,
+    loans,
+    loanPayments: [],
+    transactions,
+    budgets,
+    settings,
+  };
+}
+
+export function createEmptyState(): LedgerState {
+  return {
+    accounts: [],
+    loans: [],
+    loanPayments: [],
+    transactions: [],
+    budgets: [],
+    settings: {
+      payCycle: "semi_monthly",
+      payDays: [15, 30],
+      reminderLeadDays: 3,
+      theme: "system",
+    },
+  };
+}
+
+interface LedgerContextValue {
+  state: LedgerState;
+  hydrated: boolean;
+  today: string;
+  addAccount: (input: Omit<Account, "id" | "isArchived">) => void;
+  updateAccountBalance: (accountId: string, balanceCents: number) => void;
+  archiveAccount: (accountId: string) => void;
+  addLoan: (input: Omit<Loan, "id" | "status">) => void;
+  deleteLoan: (loanId: string) => void;
+  markLoanPaid: (loanId: string, accountId: string, paidDate?: string, note?: string) => void;
+  undoLoanPayment: (paymentId: string) => void;
+  logTransaction: (input: Omit<Transaction, "id">) => void;
+  deleteTransaction: (txId: string) => void;
+  payCreditCard: (fromAccountId: string, cardAccountId: string, amountCents: number, paidDate?: string) => void;
+  upsertBudgetCap: (category: string, period: BudgetPeriod, limitCents: number) => void;
+  updateSettings: (patch: Partial<UserSettings>) => void;
+  resetToEmpty: () => void;
+  loadSampleData: () => void;
+  importBackupJSON: (raw: string) => { ok: boolean; error?: string };
+  cloudConfigured: boolean;
+}
+
+const LedgerContext = createContext<LedgerContextValue | null>(null);
+
+const SERVER_ANCHOR_DATE = "2026-01-15";
+const SERVER_SEED_STATE: LedgerState = createSampleSeedState(SERVER_ANCHOR_DATE);
+let clientCache: LedgerState | null = null;
+const listeners = new Set<() => void>();
+
+function readClientState(): LedgerState {
+  if (clientCache) return clientCache;
+  if (typeof window === "undefined") return SERVER_SEED_STATE;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as LedgerState;
+      if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.loans)) {
+        clientCache = parsed;
+        return clientCache;
+      }
+    }
+  } catch {
+    // Ignore corrupt localStorage and fall back to seed
+  }
+  clientCache = createSampleSeedState(getManilaToday());
+  return clientCache;
+}
+
+function setState(updater: (prev: LedgerState) => LedgerState): void {
+  const next = updater(readClientState());
+  clientCache = next;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  listeners.forEach((fn) => fn());
+}
+
+function subscribeStore(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getServerSnapshot(): LedgerState {
+  return SERVER_SEED_STATE;
+}
+
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
+export function LedgerProvider({ children }: { children: React.ReactNode }) {
+  const state = useSyncExternalStore(
+    subscribeStore,
+    readClientState,
+    getServerSnapshot
+  );
+  const hydrated = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false
+  );
+  const today = useSyncExternalStore(
+    noopSubscribe,
+    getManilaToday,
+    () => SERVER_ANCHOR_DATE
+  );
+
+  // Apply theme class cleanly to documentElement
+  useEffect(() => {
+    if (!hydrated) return;
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const useDark =
+      state.settings.theme === "dark" ||
+      (state.settings.theme === "system" && prefersDark);
+    root.classList.toggle("dark", useDark);
+  }, [state.settings.theme, hydrated]);
+
+  const addAccount = useCallback((input: Omit<Account, "id" | "isArchived">) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: [
+        ...prev.accounts,
+        { ...input, id: createId("acc"), isArchived: false },
+      ],
+    }));
+  }, []);
+
+  const updateAccountBalance = useCallback((accountId: string, balanceCents: number) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === accountId ? { ...a, balanceCents } : a
+      ),
+    }));
+  }, []);
+
+  const archiveAccount = useCallback((accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === accountId ? { ...a, isArchived: true } : a
+      ),
+    }));
+  }, []);
+
+  const addLoan = useCallback((input: Omit<Loan, "id" | "status">) => {
+    const status = input.paidTerms >= input.totalTerms ? "completed" : "active";
+    setState((prev) => ({
+      ...prev,
+      loans: [...prev.loans, { ...input, id: createId("loan"), status }],
+    }));
+  }, []);
+
+  const deleteLoan = useCallback((loanId: string) => {
+    setState((prev) => ({
+      ...prev,
+      loans: prev.loans.filter((l) => l.id !== loanId),
+      loanPayments: prev.loanPayments.filter((p) => p.loanId !== loanId),
+    }));
+  }, []);
+
+  const markLoanPaid = useCallback(
+    (loanId: string, accountId: string, paidDate?: string, note?: string) => {
+      const effectiveDate = paidDate ?? getManilaToday();
+      setState((prev) => {
+        const loan = prev.loans.find((l) => l.id === loanId);
+        if (!loan || loan.paidTerms >= loan.totalTerms || loan.status === "completed") {
+          return prev;
+        }
+        const nextTermNumber = loan.paidTerms + 1;
+        const alreadyExists = prev.loanPayments.some(
+          (p) => p.loanId === loanId && p.termNumber === nextTermNumber
+        );
+        if (alreadyExists) return prev;
+
+        const dueDate = addMonthsClamped(loan.startDate, loan.paidTerms, loan.dueDay);
+        const amountCents = loan.monthlyAmountCents;
+        const isReceivable = loan.kind === "receivable";
+        const txId = createId("tx");
+        const paymentId = createId("lpay");
+
+        const newTx: Transaction = {
+          id: txId,
+          type: isReceivable ? "income" : "loan_payment",
+          amountCents,
+          category: isReceivable ? "Loan Repayment" : "Loans",
+          accountId,
+          loanId,
+          occurredOn: effectiveDate,
+          note: note ?? `${loan.title} (Term ${nextTermNumber}/${loan.totalTerms})`,
+        };
+
+        const newPayment: LoanPayment = {
+          id: paymentId,
+          loanId,
+          termNumber: nextTermNumber,
+          dueDate,
+          paidDate: effectiveDate,
+          amountCents,
+          accountId,
+          transactionId: txId,
+          note,
+        };
+
+        const accounts = prev.accounts.map((acc) => {
+          if (acc.id === accountId) {
+            const delta =
+              acc.type === "credit_card"
+                ? isReceivable
+                  ? -amountCents
+                  : amountCents
+                : isReceivable
+                  ? amountCents
+                  : -amountCents;
+            return { ...acc, balanceCents: acc.balanceCents + delta };
+          }
+          if (
+            loan.kind === "cc_installment" &&
+            loan.linkedCardId &&
+            acc.id === loan.linkedCardId &&
+            loan.linkedCardId !== accountId
+          ) {
+            return { ...acc, balanceCents: Math.max(0, acc.balanceCents - amountCents) };
+          }
+          return acc;
+        });
+
+        const loans = prev.loans.map((l) =>
+          l.id === loanId
+            ? {
+                ...l,
+                paidTerms: nextTermNumber,
+                status: nextTermNumber >= l.totalTerms ? ("completed" as const) : ("active" as const),
+              }
+            : l
+        );
+
+        return {
+          ...prev,
+          accounts,
+          loans,
+          loanPayments: [newPayment, ...prev.loanPayments],
+          transactions: [newTx, ...prev.transactions],
+        };
+      });
+    },
+    []
+  );
+
+  const undoLoanPayment = useCallback((paymentId: string) => {
+    setState((prev) => {
+      const payment = prev.loanPayments.find((p) => p.id === paymentId);
+      if (!payment) return prev;
+      const loan = prev.loans.find((l) => l.id === payment.loanId);
+      if (!loan) return prev;
+      const isReceivable = loan.kind === "receivable";
+
+      const accounts = prev.accounts.map((acc) => {
+        if (acc.id === payment.accountId) {
+          const reverseDelta =
+            acc.type === "credit_card"
+              ? isReceivable
+                ? payment.amountCents
+                : -payment.amountCents
+              : isReceivable
+                ? -payment.amountCents
+                : payment.amountCents;
+          return { ...acc, balanceCents: acc.balanceCents + reverseDelta };
+        }
+        if (
+          loan.kind === "cc_installment" &&
+          loan.linkedCardId &&
+          acc.id === loan.linkedCardId &&
+          loan.linkedCardId !== payment.accountId
+        ) {
+          return { ...acc, balanceCents: acc.balanceCents + payment.amountCents };
+        }
+        return acc;
+      });
+
+      const loans = prev.loans.map((l) =>
+        l.id === loan.id
+          ? { ...l, paidTerms: Math.max(0, l.paidTerms - 1), status: "active" as const }
+          : l
+      );
+
+      return {
+        ...prev,
+        accounts,
+        loans,
+        loanPayments: prev.loanPayments.filter((p) => p.id !== paymentId),
+        transactions: prev.transactions.filter((t) => t.id !== payment.transactionId),
+      };
+    });
+  }, []);
+
+  const logTransaction = useCallback((input: Omit<Transaction, "id">) => {
+    setState((prev) => {
+      const tx: Transaction = { ...input, id: createId("tx") };
+      const accounts = prev.accounts.map((acc) => {
+        if (acc.id === tx.accountId) {
+          if (tx.type === "expense") {
+            return {
+              ...acc,
+              balanceCents:
+                acc.type === "credit_card"
+                  ? acc.balanceCents + tx.amountCents
+                  : acc.balanceCents - tx.amountCents,
+            };
+          }
+          if (tx.type === "income") {
+            return {
+              ...acc,
+              balanceCents:
+                acc.type === "credit_card"
+                  ? Math.max(0, acc.balanceCents - tx.amountCents)
+                  : acc.balanceCents + tx.amountCents,
+            };
+          }
+          if (tx.type === "transfer" || tx.type === "cc_payment") {
+            return { ...acc, balanceCents: acc.balanceCents - tx.amountCents };
+          }
+        }
+        if (tx.toAccountId && acc.id === tx.toAccountId) {
+          if (tx.type === "cc_payment") {
+            return { ...acc, balanceCents: Math.max(0, acc.balanceCents - tx.amountCents) };
+          }
+          if (tx.type === "transfer") {
+            return { ...acc, balanceCents: acc.balanceCents + tx.amountCents };
+          }
+        }
+        return acc;
+      });
+
+      return {
+        ...prev,
+        accounts,
+        transactions: [tx, ...prev.transactions],
+      };
+    });
+  }, []);
+
+  const deleteTransaction = useCallback((txId: string) => {
+    setState((prev) => {
+      const tx = prev.transactions.find((t) => t.id === txId);
+      if (!tx) return prev;
+      const accounts = prev.accounts.map((acc) => {
+        if (acc.id === tx.accountId) {
+          if (tx.type === "expense") {
+            return {
+              ...acc,
+              balanceCents:
+                acc.type === "credit_card"
+                  ? Math.max(0, acc.balanceCents - tx.amountCents)
+                  : acc.balanceCents + tx.amountCents,
+            };
+          }
+          if (tx.type === "income") {
+            return { ...acc, balanceCents: acc.balanceCents - tx.amountCents };
+          }
+        }
+        return acc;
+      });
+      return {
+        ...prev,
+        accounts,
+        transactions: prev.transactions.filter((t) => t.id !== txId),
+      };
+    });
+  }, []);
+
+  const payCreditCard = useCallback(
+    (fromAccountId: string, cardAccountId: string, amountCents: number, paidDate?: string) => {
+      logTransaction({
+        type: "cc_payment",
+        amountCents,
+        category: "Bills & Utilities",
+        accountId: fromAccountId,
+        toAccountId: cardAccountId,
+        occurredOn: paidDate ?? getManilaToday(),
+        note: "Credit card payment",
+      });
+    },
+    [logTransaction]
+  );
+
+  const upsertBudgetCap = useCallback(
+    (category: string, period: BudgetPeriod, limitCents: number) => {
+      setState((prev) => {
+        const existing = prev.budgets.find(
+          (b) => b.category === category && b.period === period
+        );
+        if (limitCents <= 0) {
+          return {
+            ...prev,
+            budgets: prev.budgets.filter(
+              (b) => !(b.category === category && b.period === period)
+            ),
+          };
+        }
+        if (existing) {
+          return {
+            ...prev,
+            budgets: prev.budgets.map((b) =>
+              b.id === existing.id ? { ...b, limitCents } : b
+            ),
+          };
+        }
+        return {
+          ...prev,
+          budgets: [
+            ...prev.budgets,
+            { id: createId("bud"), category, period, limitCents },
+          ],
+        };
+      });
+    },
+    []
+  );
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  }, []);
+
+  const resetToEmpty = useCallback(() => {
+    setState(() => createEmptyState());
+  }, []);
+
+  const loadSampleData = useCallback(() => {
+    setState(() => createSampleSeedState(getManilaToday()));
+  }, []);
+
+  const importBackupJSON = useCallback(
+    (raw: string): { ok: boolean; error?: string } => {
+      try {
+        const parsed = JSON.parse(raw) as Partial<LedgerState>;
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          !Array.isArray(parsed.accounts) ||
+          !Array.isArray(parsed.loans) ||
+          !Array.isArray(parsed.transactions)
+        ) {
+          return { ok: false, error: "Invalid Talaan backup file format." };
+        }
+        setState((prev) => ({
+          accounts: parsed.accounts!,
+          loans: parsed.loans!,
+          loanPayments: Array.isArray(parsed.loanPayments)
+            ? parsed.loanPayments
+            : [],
+          transactions: parsed.transactions!,
+          budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+          settings: parsed.settings ?? prev.settings,
+        }));
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Could not parse JSON backup." };
+      }
+    },
+    []
+  );
+
+  const cloudConfigured = Boolean(process.env.NEXT_PUBLIC_CONVEX_URL);
+
+  const value = useMemo<LedgerContextValue>(
+    () => ({
+      state,
+      hydrated,
+      today,
+      addAccount,
+      updateAccountBalance,
+      archiveAccount,
+      addLoan,
+      deleteLoan,
+      markLoanPaid,
+      undoLoanPayment,
+      logTransaction,
+      deleteTransaction,
+      payCreditCard,
+      upsertBudgetCap,
+      updateSettings,
+      resetToEmpty,
+      loadSampleData,
+      importBackupJSON,
+      cloudConfigured,
+    }),
+    [
+      state,
+      hydrated,
+      today,
+      addAccount,
+      updateAccountBalance,
+      archiveAccount,
+      addLoan,
+      deleteLoan,
+      markLoanPaid,
+      undoLoanPayment,
+      logTransaction,
+      deleteTransaction,
+      payCreditCard,
+      upsertBudgetCap,
+      updateSettings,
+      resetToEmpty,
+      loadSampleData,
+      importBackupJSON,
+      cloudConfigured,
+    ]
+  );
+
+  return (
+    <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>
+  );
+}
+
+export function useLedger(): LedgerContextValue {
+  const ctx = useContext(LedgerContext);
+  if (!ctx) {
+    throw new Error("useLedger must be used inside LedgerProvider");
+  }
+  return ctx;
+}
