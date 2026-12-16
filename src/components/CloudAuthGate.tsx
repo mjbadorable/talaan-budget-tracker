@@ -10,6 +10,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
+import { LandingPage } from "./LandingPage";
 
 const TOKEN_STORAGE_KEY = "talaan_google_id_token";
 
@@ -133,6 +134,7 @@ interface GoogleAccountsId {
       width?: number;
       text?: "signin_with" | "continue_with";
       shape?: "rectangular" | "pill";
+      locale?: string;
     }
   ) => void;
   disableAutoSelect?: () => void;
@@ -150,10 +152,8 @@ declare global {
 
 function GoogleSignInScreen({
   clientId,
-  convexUrl,
 }: {
   clientId: string;
-  convexUrl: string;
 }) {
   const buttonRef = useRef<HTMLDivElement | null>(null);
 
@@ -178,6 +178,7 @@ function GoogleSignInScreen({
         width: 280,
         text: "continue_with",
         shape: "rectangular",
+        locale: "en",
       });
     };
 
@@ -186,8 +187,9 @@ function GoogleSignInScreen({
       return;
     }
 
+    const scriptSrc = "https://accounts.google.com/gsi/client?hl=en";
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[src="https://accounts.google.com/gsi/client"]'
+      `script[src="${scriptSrc}"]`
     );
     if (existingScript) {
       existingScript.addEventListener("load", initButton);
@@ -195,7 +197,7 @@ function GoogleSignInScreen({
     }
 
     const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
+    script.src = scriptSrc;
     script.async = true;
     script.defer = true;
     script.addEventListener("load", initButton);
@@ -203,45 +205,7 @@ function GoogleSignInScreen({
     return () => script.removeEventListener("load", initButton);
   }, [clientId]);
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--fg)] px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-5 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center font-bold text-base">
-            T
-          </div>
-          <div>
-            <h1 className="text-base font-semibold tracking-tight leading-none">
-              Talaan
-            </h1>
-            <p className="text-xs text-[var(--fg-muted)] mt-1">
-              Private Loan & Budget Ledger
-            </p>
-          </div>
-        </div>
-
-        <p className="text-xs text-[var(--fg-muted)] leading-relaxed">
-          Sign in with your allowlisted Google account to sync your loans,
-          credit cards, and reports across phone and laptop via Convex Cloud.
-        </p>
-
-        {clientId ? (
-          <div className="flex justify-center py-2">
-            <div ref={buttonRef} />
-          </div>
-        ) : (
-          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-            Missing <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in{" "}
-            <code>.env.local</code>. Add it and restart the dev server.
-          </div>
-        )}
-
-        <p className="text-[11px] text-[var(--fg-muted)] text-center truncate">
-          Endpoint: {convexUrl.replace(/^https?:\/\//, "")}
-        </p>
-      </div>
-    </div>
-  );
+  return <LandingPage clientId={clientId} googleButtonRef={buttonRef} />;
 }
 
 function useGoogleConvexAuth() {
@@ -294,9 +258,7 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
   }
 
   if (!token) {
-    return (
-      <GoogleSignInScreen clientId={googleClientId} convexUrl={convexUrl} />
-    );
+    return <GoogleSignInScreen clientId={googleClientId} />;
   }
 
   const client = getConvexClient(convexUrl);
