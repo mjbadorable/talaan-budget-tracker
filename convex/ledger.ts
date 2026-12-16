@@ -39,7 +39,7 @@ export const getLedgerSnapshot = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireOwnerUserId(ctx);
-    const [accounts, loans, loanPayments, transactions, budgets, settings] =
+    const [accounts, loans, loanPayments, transactions, budgets, bills, settings] =
       await Promise.all([
         ctx.db
           .query("accounts")
@@ -62,12 +62,16 @@ export const getLedgerSnapshot = query({
           .withIndex("by_user_period", (q) => q.eq("userId", userId))
           .collect(),
         ctx.db
+          .query("bills")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
           .query("userSettings")
           .withIndex("by_user", (q) => q.eq("userId", userId))
           .unique(),
       ]);
 
-    return { accounts, loans, loanPayments, transactions, budgets, settings };
+    return { accounts, loans, loanPayments, transactions, budgets, bills, settings };
   },
 });
 
@@ -109,6 +113,25 @@ export const updateAccountBalance = mutation({
   },
 });
 
+export const updateAccount = mutation({
+  args: {
+    accountId: v.id("accounts"),
+    name: v.string(),
+    balanceCents: v.number(),
+    creditLimitCents: v.optional(v.number()),
+    statementDay: v.optional(v.number()),
+    dueDay: v.optional(v.number()),
+    utilizationWarnPct: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    const acc = await ctx.db.get(args.accountId);
+    if (!acc || acc.userId !== userId) throw new Error("Account not found.");
+    const { accountId, ...patch } = args;
+    await ctx.db.patch(accountId, patch);
+  },
+});
+
 export const archiveAccount = mutation({
   args: {
     accountId: v.id("accounts"),
@@ -146,6 +169,35 @@ export const addLoan = mutation({
     return ctx.db.insert("loans", {
       userId,
       ...args,
+      status,
+    });
+  },
+});
+
+export const updateLoan = mutation({
+  args: {
+    loanId: v.id("loans"),
+    title: v.string(),
+    counterparty: v.string(),
+    monthlyAmountCents: v.number(),
+    totalTerms: v.number(),
+    paidTerms: v.number(),
+    dueDay: v.number(),
+    startDate: v.string(),
+    defaultAccountId: v.optional(v.id("accounts")),
+    linkedCardId: v.optional(v.id("accounts")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    const loan = await ctx.db.get(args.loanId);
+    if (!loan || loan.userId !== userId) throw new Error("Loan not found.");
+    const { loanId, ...patch } = args;
+    const status =
+      patch.paidTerms >= patch.totalTerms ? "completed" : "active";
+    await ctx.db.patch(loanId, {
+      ...patch,
+      principalCents: patch.monthlyAmountCents * patch.totalTerms,
       status,
     });
   },
@@ -464,5 +516,96 @@ export const updateSettings = mutation({
     } else {
       await ctx.db.insert("userSettings", { userId, ...args });
     }
+  },
+});
+
+export const addBill = mutation({
+  args: {
+    title: v.string(),
+    category: v.string(),
+    amountCents: v.number(),
+    dueDay: v.number(),
+    defaultAccountId: v.optional(v.id("accounts")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    return ctx.db.insert("bills", {
+      userId,
+      ...args,
+      isActive: true,
+    });
+  },
+});
+
+export const updateBill = mutation({
+  args: {
+    billId: v.id("bills"),
+    title: v.string(),
+    category: v.string(),
+    amountCents: v.number(),
+    dueDay: v.number(),
+    defaultAccountId: v.optional(v.id("accounts")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    const bill = await ctx.db.get(args.billId);
+    if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
+    const { billId, ...patch } = args;
+    await ctx.db.patch(billId, patch);
+  },
+});
+
+export const markBillPaid = mutation({
+  args: {
+    billId: v.id("bills"),
+    accountId: v.id("accounts"),
+    paidDate: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    const bill = await ctx.db.get(args.billId);
+    if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
+    const monthKey = args.paidDate.slice(0, 7);
+    if (bill.lastPaidMonth === monthKey) {
+      return { status: "already_paid" as const };
+    }
+    const account = await ctx.db.get(args.accountId);
+    if (!account || account.userId !== userId) {
+      throw new Error("Payment account not found.");
+    }
+
+    await ctx.db.insert("transactions", {
+      userId,
+      type: "expense",
+      amountCents: bill.amountCents,
+      category: bill.category,
+      accountId: args.accountId,
+      occurredOn: args.paidDate,
+      note: `${bill.title} (${monthKey})`,
+    });
+
+    await ctx.db.patch(args.accountId, {
+      balanceCents:
+        account.type === "credit_card"
+          ? account.balanceCents + bill.amountCents
+          : account.balanceCents - bill.amountCents,
+    });
+
+    await ctx.db.patch(args.billId, { lastPaidMonth: monthKey });
+    return { status: "paid" as const };
+  },
+});
+
+export const deleteBill = mutation({
+  args: {
+    billId: v.id("bills"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx);
+    const bill = await ctx.db.get(args.billId);
+    if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
+    await ctx.db.delete(args.billId);
   },
 });

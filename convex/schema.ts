@@ -86,6 +86,18 @@ export default defineSchema({
     limitCents: v.number(),
   }).index("by_user_period", ["userId", "period"]),
 
+  bills: defineTable({
+    userId: v.string(),
+    title: v.string(),
+    category: v.string(),
+    amountCents: v.number(),
+    dueDay: v.number(),
+    defaultAccountId: v.optional(v.id("accounts")),
+    lastPaidMonth: v.optional(v.string()),
+    isActive: v.boolean(),
+    note: v.optional(v.string()),
+  }).index("by_user", ["userId"]),
+
   userSettings: defineTable({
     userId: v.string(),
     payCycle: v.union(v.literal("monthly"), v.literal("semi_monthly")),

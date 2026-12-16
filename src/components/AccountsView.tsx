@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   CreditCard,
   Landmark,
+  Pencil,
   Plus,
   Smartphone,
   Wallet,
@@ -14,8 +15,9 @@ import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
 
 export function AccountsView() {
-  const { state, addAccount, payCreditCard, archiveAccount } = useLedger();
+  const { state, addAccount, updateAccount, payCreditCard, archiveAccount } = useLedger();
   const [showAdd, setShowAdd] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [payCardTarget, setPayCardTarget] = useState<Account | null>(null);
 
   // Add account state
@@ -57,16 +59,26 @@ export function AccountsView() {
     [creditCards]
   );
 
+  const openEditAccount = (acc: Account) => {
+    setEditingAccount(acc);
+    setType(acc.type);
+    setName(acc.name);
+    setBalanceStr((acc.balanceCents / 100).toString());
+    setLimitStr(acc.creditLimitCents ? (acc.creditLimitCents / 100).toString() : "");
+    setStatementDay(String(acc.statementDay ?? 5));
+    setDueDay(String(acc.dueDay ?? 25));
+    setWarnPct(String(acc.utilizationWarnPct ?? 30));
+    setShowAdd(true);
+  };
+
   const handleAddAccount = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     const balanceCents = parsePHPToCents(balanceStr);
     const creditLimitCents =
       type === "credit_card" ? parsePHPToCents(limitStr) : undefined;
-
-    addAccount({
+    const payload = {
       name: name.trim(),
-      type,
       balanceCents,
       creditLimitCents,
       statementDay:
@@ -81,8 +93,15 @@ export function AccountsView() {
         type === "credit_card"
           ? Math.max(10, Math.min(95, Number(warnPct) || 30))
           : undefined,
-    });
+    };
 
+    if (editingAccount) {
+      updateAccount(editingAccount.id, payload);
+    } else {
+      addAccount({ ...payload, type });
+    }
+
+    setEditingAccount(null);
     setName("");
     setBalanceStr("");
     setLimitStr("");
@@ -124,7 +143,10 @@ export function AccountsView() {
         </div>
         <button
           type="button"
-          onClick={() => setShowAdd(true)}
+          onClick={() => {
+            setEditingAccount(null);
+            setShowAdd(true);
+          }}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
         >
           <Plus className="h-4 w-4" />
@@ -165,13 +187,23 @@ export function AccountsView() {
                   <p className="text-xl font-semibold tabular-nums">
                     {formatPHP(acc.balanceCents)}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => archiveAccount(acc.id)}
-                    className="text-[11px] text-[var(--fg-muted)] hover:text-rose-600"
-                  >
-                    Archive
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditAccount(acc)}
+                      aria-label="Edit wallet"
+                      className="text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => archiveAccount(acc.id)}
+                      className="text-[11px] text-[var(--fg-muted)] hover:text-rose-600"
+                    >
+                      Archive
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -258,13 +290,22 @@ export function AccountsView() {
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                    <button
-                      type="button"
-                      onClick={() => archiveAccount(card.id)}
-                      className="text-xs text-[var(--fg-muted)] hover:text-rose-600"
-                    >
-                      Archive
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditAccount(card)}
+                        className="inline-flex items-center gap-1 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      >
+                        <Pencil className="h-3 w-3" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => archiveAccount(card.id)}
+                        className="text-xs text-[var(--fg-muted)] hover:text-rose-600"
+                      >
+                        Archive
+                      </button>
+                    </div>
                     <button
                       type="button"
                       disabled={wallets.length === 0 || m.usedCents <= 0}
@@ -294,10 +335,15 @@ export function AccountsView() {
         >
           <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold">Add Wallet or Credit Card</h2>
+              <h2 className="text-base font-semibold">
+                {editingAccount ? `Edit ${editingAccount.name}` : "Add Wallet or Credit Card"}
+              </h2>
               <button
                 type="button"
-                onClick={() => setShowAdd(false)}
+                onClick={() => {
+                  setEditingAccount(null);
+                  setShowAdd(false);
+                }}
                 className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
               >
                 <X className="h-4 w-4" />
@@ -417,7 +463,7 @@ export function AccountsView() {
                 type="submit"
                 className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
               >
-                Save Account
+                {editingAccount ? "Save Changes" : "Save Account"}
               </button>
             </form>
           </div>

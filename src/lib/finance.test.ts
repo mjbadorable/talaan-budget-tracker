@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addMonthsClamped,
+  computeBillStatus,
   computeCardMetrics,
   computeLoanSummary,
   computePeriodReport,
@@ -13,7 +14,7 @@ import {
   parsePHPToCents,
   parseQuickLog,
 } from "./finance";
-import type { Account, BudgetCap, Loan, Transaction } from "./types";
+import type { Account, BudgetCap, Loan, RecurringBill, Transaction } from "./types";
 
 describe("integer centavos money helpers", () => {
   it("parses PHP strings cleanly without float drift", () => {
@@ -304,5 +305,45 @@ describe("weekly & monthly reporting + CSV + ICS", () => {
     expect(ics).toContain("SUMMARY:Loan Due: GLoan");
     expect(ics).toContain("DTSTART;VALUE=DATE:20261220");
     expect(ics).toContain("END:VCALENDAR");
+  });
+});
+
+describe("v2 recurring bills & subscriptions", () => {
+  const wifiBill: RecurringBill = {
+    id: "bill-1",
+    title: "PLDT Fiber",
+    category: "Bills & Utilities",
+    amountCents: 169900,
+    dueDay: 31,
+    isActive: true,
+  };
+
+  it("clamps bill dueDay 31 in February and marks paid for current month", () => {
+    const unpaid = computeBillStatus(wifiBill, "2026-02-26", 3);
+    expect(unpaid.dueDate).toBe("2026-02-28");
+    expect(unpaid.isPaidThisMonth).toBe(false);
+    expect(unpaid.dueStatus).toBe("due_soon");
+
+    const paid = computeBillStatus(
+      { ...wifiBill, lastPaidMonth: "2026-02" },
+      "2026-02-26",
+      3
+    );
+    expect(paid.isPaidThisMonth).toBe(true);
+    expect(paid.dueStatus).toBe("paid");
+  });
+
+  it("includes unpaid upcoming bills in Safe to Spend and excludes paid ones", () => {
+    const accounts: Account[] = [
+      { id: "a1", name: "BPI", type: "bank", balanceCents: 1000000, isArchived: false },
+    ];
+    const bills: RecurringBill[] = [
+      { ...wifiBill, dueDay: 20 },
+      { ...wifiBill, id: "bill-2", title: "Netflix", dueDay: 18, lastPaidMonth: "2026-12" },
+    ];
+    const result = computeSafeToSpend(accounts, [], "2026-12-16", [15, 30], bills);
+    expect(result.upcomingObligationsCents).toBe(169900);
+    expect(result.safeToSpendCents).toBe(830100);
+    expect(result.upcomingBills).toHaveLength(1);
   });
 });

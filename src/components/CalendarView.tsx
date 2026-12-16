@@ -16,17 +16,18 @@ import {
   toISODate,
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
-import type { Loan } from "@/lib/types";
+import type { Loan, RecurringBill } from "@/lib/types";
 
 interface CalendarEvent {
   id: string;
   date: string;
-  kind: "loan" | "receivable" | "cc_due" | "cc_stmt";
+  kind: "loan" | "bill" | "receivable" | "cc_due" | "cc_stmt";
   title: string;
   subtitle: string;
   amountCents?: number;
   isPaid: boolean;
   loan?: Loan;
+  bill?: RecurringBill;
 }
 
 const MONTH_NAMES = [
@@ -45,7 +46,7 @@ const MONTH_NAMES = [
 ];
 
 export function CalendarView() {
-  const { state, today, markLoanPaid } = useLedger();
+  const { state, today, markLoanPaid, markBillPaid } = useLedger();
   const initial = parseISODate(today);
   const [year, setYear] = useState(initial.year);
   const [month, setMonth] = useState(initial.month);
@@ -118,8 +119,24 @@ export function CalendarView() {
       }
     }
 
+    const ymKey = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+    for (const bill of state.bills) {
+      if (!bill.isActive) continue;
+      const billISO = toISODate(year, month, Math.min(bill.dueDay, maxDay));
+      push({
+        id: `bill_${bill.id}_${ymKey}`,
+        date: billISO,
+        kind: "bill",
+        title: bill.title,
+        subtitle: `Recurring · ${bill.category}`,
+        amountCents: bill.amountCents,
+        isPaid: bill.lastPaidMonth === ymKey,
+        bill,
+      });
+    }
+
     return map;
-  }, [state.loans, state.accounts, state.settings.reminderLeadDays, year, month, today]);
+  }, [state.loans, state.accounts, state.bills, state.settings.reminderLeadDays, year, month, today]);
 
   const totalDays = daysInMonth(year, month);
   const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(); // 0=Sun
@@ -148,7 +165,7 @@ export function CalendarView() {
   };
 
   const handleExportICS = () => {
-    const ics = generateCalendarICS(state.loans, state.accounts);
+    const ics = generateCalendarICS(state.loans, state.accounts, state.bills);
     const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -258,9 +275,11 @@ export function CalendarView() {
                               ? "bg-emerald-500"
                               : ev.kind === "loan"
                                 ? "bg-amber-500"
-                                : ev.kind === "cc_due" || ev.kind === "cc_stmt"
-                                  ? "bg-sky-500"
-                                  : "bg-emerald-500"
+                                : ev.kind === "bill"
+                                  ? "bg-violet-500"
+                                  : ev.kind === "cc_due" || ev.kind === "cc_stmt"
+                                    ? "bg-sky-500"
+                                    : "bg-emerald-500"
                           }`}
                         />
                       ))}
@@ -275,6 +294,9 @@ export function CalendarView() {
           <div className="mt-4 pt-3 border-t border-[var(--border)] flex flex-wrap gap-4 text-[11px] text-[var(--fg-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-amber-500" /> Loan Due
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-violet-500" /> Recurring Bill
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-sky-500" /> Credit Card
@@ -299,7 +321,10 @@ export function CalendarView() {
               </p>
             ) : (
               selectedEvents.map((ev) => {
-                const payAcc = ev.loan?.defaultAccountId ?? liquidDefaultId;
+                const payAcc =
+                  ev.loan?.defaultAccountId ??
+                  ev.bill?.defaultAccountId ??
+                  liquidDefaultId;
                 return (
                   <div
                     key={ev.id}
@@ -325,6 +350,15 @@ export function CalendarView() {
                       <button
                         type="button"
                         onClick={() => markLoanPaid(ev.loan!.id, payAcc)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] py-1.5 text-xs font-medium"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Mark Paid
+                      </button>
+                    ) : ev.bill && payAcc ? (
+                      <button
+                        type="button"
+                        onClick={() => markBillPaid(ev.bill!.id, payAcc)}
                         className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] py-1.5 text-xs font-medium"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />

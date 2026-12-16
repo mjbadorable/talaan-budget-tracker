@@ -19,6 +19,7 @@ import type {
   BudgetPeriod,
   Loan,
   LoanPayment,
+  RecurringBill,
   Transaction,
   UserSettings,
 } from "./types";
@@ -29,6 +30,7 @@ export interface LedgerState {
   loanPayments: LoanPayment[];
   transactions: Transaction[];
   budgets: BudgetCap[];
+  bills: RecurringBill[];
   settings: UserSettings;
 }
 
@@ -232,12 +234,34 @@ export function createSampleSeedState(anchorDate?: string): LedgerState {
     theme: "system",
   };
 
+  const bills: RecurringBill[] = [
+    {
+      id: "bill_wifi",
+      title: "PLDT Fiber Wi-Fi",
+      category: "Bills & Utilities",
+      amountCents: 169900,
+      dueDay: 18,
+      defaultAccountId: "acc_bpi",
+      isActive: true,
+    },
+    {
+      id: "bill_spotify",
+      title: "Spotify Premium",
+      category: "Subscriptions",
+      amountCents: 14900,
+      dueDay: 24,
+      defaultAccountId: "acc_gcash",
+      isActive: true,
+    },
+  ];
+
   return {
     accounts,
     loans,
     loanPayments: [],
     transactions,
     budgets,
+    bills,
     settings,
   };
 }
@@ -249,6 +273,7 @@ export function createEmptyState(): LedgerState {
     loanPayments: [],
     transactions: [],
     budgets: [],
+    bills: [],
     settings: {
       payCycle: "semi_monthly",
       payDays: [15, 30],
@@ -263,12 +288,41 @@ interface LedgerContextValue {
   hydrated: boolean;
   today: string;
   addAccount: (input: Omit<Account, "id" | "isArchived">) => void;
+  updateAccount: (
+    accountId: string,
+    patch: {
+      name: string;
+      balanceCents: number;
+      creditLimitCents?: number;
+      statementDay?: number;
+      dueDay?: number;
+      utilizationWarnPct?: number;
+    }
+  ) => void;
   updateAccountBalance: (accountId: string, balanceCents: number) => void;
   archiveAccount: (accountId: string) => void;
   addLoan: (input: Omit<Loan, "id" | "status">) => void;
+  updateLoan: (
+    loanId: string,
+    patch: {
+      title: string;
+      counterparty: string;
+      monthlyAmountCents: number;
+      totalTerms: number;
+      paidTerms: number;
+      dueDay: number;
+      startDate: string;
+      defaultAccountId?: string;
+      linkedCardId?: string;
+      note?: string;
+    }
+  ) => void;
   deleteLoan: (loanId: string) => void;
   markLoanPaid: (loanId: string, accountId: string, paidDate?: string, note?: string) => void;
   undoLoanPayment: (paymentId: string) => void;
+  addBill: (input: Omit<RecurringBill, "id" | "isActive" | "lastPaidMonth">) => void;
+  markBillPaid: (billId: string, accountId: string, paidDate?: string) => void;
+  deleteBill: (billId: string) => void;
   logTransaction: (input: Omit<Transaction, "id">) => void;
   deleteTransaction: (txId: string) => void;
   payCreditCard: (fromAccountId: string, cardAccountId: string, amountCents: number, paidDate?: string) => void;
@@ -295,7 +349,10 @@ function readClientState(): LedgerState {
     if (raw) {
       const parsed = JSON.parse(raw) as LedgerState;
       if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.loans)) {
-        clientCache = parsed;
+        clientCache = {
+          ...parsed,
+          bills: Array.isArray(parsed.bills) ? parsed.bills : [],
+        };
         return clientCache;
       }
     }
@@ -372,6 +429,28 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const updateAccount = useCallback(
+    (
+      accountId: string,
+      patch: {
+        name: string;
+        balanceCents: number;
+        creditLimitCents?: number;
+        statementDay?: number;
+        dueDay?: number;
+        utilizationWarnPct?: number;
+      }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        accounts: prev.accounts.map((a) =>
+          a.id === accountId ? { ...a, ...patch } : a
+        ),
+      }));
+    },
+    []
+  );
+
   const updateAccountBalance = useCallback((accountId: string, balanceCents: number) => {
     setState((prev) => ({
       ...prev,
@@ -395,6 +474,96 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       loans: [...prev.loans, { ...input, id: createId("loan"), status }],
+    }));
+  }, []);
+
+  const updateLoan = useCallback(
+    (
+      loanId: string,
+      patch: {
+        title: string;
+        counterparty: string;
+        monthlyAmountCents: number;
+        totalTerms: number;
+        paidTerms: number;
+        dueDay: number;
+        startDate: string;
+        defaultAccountId?: string;
+        linkedCardId?: string;
+        note?: string;
+      }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        loans: prev.loans.map((l) =>
+          l.id === loanId
+            ? {
+                ...l,
+                ...patch,
+                principalCents: patch.monthlyAmountCents * patch.totalTerms,
+                status:
+                  patch.paidTerms >= patch.totalTerms ? "completed" : "active",
+              }
+            : l
+        ),
+      }));
+    },
+    []
+  );
+
+  const addBill = useCallback(
+    (input: Omit<RecurringBill, "id" | "isActive" | "lastPaidMonth">) => {
+      setState((prev) => ({
+        ...prev,
+        bills: [...prev.bills, { ...input, id: createId("bill"), isActive: true }],
+      }));
+    },
+    []
+  );
+
+  const markBillPaid = useCallback(
+    (billId: string, accountId: string, paidDate?: string) => {
+      const effectiveDate = paidDate ?? getManilaToday();
+      const monthKey = effectiveDate.slice(0, 7);
+      setState((prev) => {
+        const bill = prev.bills.find((b) => b.id === billId);
+        if (!bill || bill.lastPaidMonth === monthKey) return prev;
+        const newTx: Transaction = {
+          id: createId("tx"),
+          type: "expense",
+          amountCents: bill.amountCents,
+          category: bill.category,
+          accountId,
+          occurredOn: effectiveDate,
+          note: `${bill.title} (${monthKey})`,
+        };
+        return {
+          ...prev,
+          accounts: prev.accounts.map((a) =>
+            a.id === accountId
+              ? {
+                  ...a,
+                  balanceCents:
+                    a.type === "credit_card"
+                      ? a.balanceCents + bill.amountCents
+                      : a.balanceCents - bill.amountCents,
+                }
+              : a
+          ),
+          bills: prev.bills.map((b) =>
+            b.id === billId ? { ...b, lastPaidMonth: monthKey } : b
+          ),
+          transactions: [newTx, ...prev.transactions],
+        };
+      });
+    },
+    []
+  );
+
+  const deleteBill = useCallback((billId: string) => {
+    setState((prev) => ({
+      ...prev,
+      bills: prev.bills.filter((b) => b.id !== billId),
     }));
   }, []);
 
@@ -701,6 +870,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
             : [],
           transactions: parsed.transactions!,
           budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+          bills: Array.isArray(parsed.bills) ? parsed.bills : [],
           settings: parsed.settings ?? prev.settings,
         }));
         return { ok: true };
@@ -719,12 +889,17 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       today,
       addAccount,
+      updateAccount,
       updateAccountBalance,
       archiveAccount,
       addLoan,
+      updateLoan,
       deleteLoan,
       markLoanPaid,
       undoLoanPayment,
+      addBill,
+      markBillPaid,
+      deleteBill,
       logTransaction,
       deleteTransaction,
       payCreditCard,
@@ -740,12 +915,17 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       today,
       addAccount,
+      updateAccount,
       updateAccountBalance,
       archiveAccount,
       addLoan,
+      updateLoan,
       deleteLoan,
       markLoanPaid,
       undoLoanPayment,
+      addBill,
+      markBillPaid,
+      deleteBill,
       logTransaction,
       deleteTransaction,
       payCreditCard,
@@ -766,12 +946,17 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
 function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const snapshot = useQuery(api.ledger.getLedgerSnapshot);
   const addAccountMut = useMutation(api.ledger.addAccount);
+  const updateAccountMut = useMutation(api.ledger.updateAccount);
   const updateBalanceMut = useMutation(api.ledger.updateAccountBalance);
   const archiveAccountMut = useMutation(api.ledger.archiveAccount);
   const addLoanMut = useMutation(api.ledger.addLoan);
+  const updateLoanMut = useMutation(api.ledger.updateLoan);
   const deleteLoanMut = useMutation(api.ledger.deleteLoan);
   const markLoanPaidMut = useMutation(api.ledger.markLoanPaid);
   const undoLoanPaymentMut = useMutation(api.ledger.undoLoanPayment);
+  const addBillMut = useMutation(api.ledger.addBill);
+  const markBillPaidMut = useMutation(api.ledger.markBillPaid);
+  const deleteBillMut = useMutation(api.ledger.deleteBill);
   const logTxMut = useMutation(api.ledger.logTransaction);
   const deleteTxMut = useMutation(api.ledger.deleteTransaction);
   const upsertBudgetMut = useMutation(api.ledger.upsertBudgetCap);
@@ -841,6 +1026,17 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
         period: b.period,
         limitCents: b.limitCents,
       })),
+      bills: (snapshot.bills ?? []).map((b) => ({
+        id: b._id,
+        title: b.title,
+        category: b.category,
+        amountCents: b.amountCents,
+        dueDay: b.dueDay,
+        defaultAccountId: b.defaultAccountId,
+        lastPaidMonth: b.lastPaidMonth,
+        isActive: b.isActive,
+        note: b.note,
+      })),
       settings: snapshot.settings
         ? {
             payCycle: snapshot.settings.payCycle,
@@ -876,6 +1072,26 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
     [addAccountMut]
   );
 
+  const updateAccount = useCallback(
+    (
+      accountId: string,
+      patch: {
+        name: string;
+        balanceCents: number;
+        creditLimitCents?: number;
+        statementDay?: number;
+        dueDay?: number;
+        utilizationWarnPct?: number;
+      }
+    ) => {
+      void updateAccountMut({
+        accountId: accountId as Id<"accounts">,
+        ...patch,
+      });
+    },
+    [updateAccountMut]
+  );
+
   const updateAccountBalance = useCallback(
     (accountId: string, balanceCents: number) => {
       void updateBalanceMut({
@@ -906,6 +1122,66 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [addLoanMut]
+  );
+
+  const updateLoan = useCallback(
+    (
+      loanId: string,
+      patch: {
+        title: string;
+        counterparty: string;
+        monthlyAmountCents: number;
+        totalTerms: number;
+        paidTerms: number;
+        dueDay: number;
+        startDate: string;
+        defaultAccountId?: string;
+        linkedCardId?: string;
+        note?: string;
+      }
+    ) => {
+      void updateLoanMut({
+        loanId: loanId as Id<"loans">,
+        ...patch,
+        defaultAccountId: patch.defaultAccountId
+          ? (patch.defaultAccountId as Id<"accounts">)
+          : undefined,
+        linkedCardId: patch.linkedCardId
+          ? (patch.linkedCardId as Id<"accounts">)
+          : undefined,
+      });
+    },
+    [updateLoanMut]
+  );
+
+  const addBill = useCallback(
+    (input: Omit<RecurringBill, "id" | "isActive" | "lastPaidMonth">) => {
+      void addBillMut({
+        ...input,
+        defaultAccountId: input.defaultAccountId
+          ? (input.defaultAccountId as Id<"accounts">)
+          : undefined,
+      });
+    },
+    [addBillMut]
+  );
+
+  const markBillPaid = useCallback(
+    (billId: string, accountId: string, paidDate?: string) => {
+      void markBillPaidMut({
+        billId: billId as Id<"bills">,
+        accountId: accountId as Id<"accounts">,
+        paidDate: paidDate ?? getManilaToday(),
+      });
+    },
+    [markBillPaidMut]
+  );
+
+  const deleteBill = useCallback(
+    (billId: string) => {
+      void deleteBillMut({ billId: billId as Id<"bills"> });
+    },
+    [deleteBillMut]
   );
 
   const deleteLoan = useCallback(
@@ -1014,12 +1290,17 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       today,
       addAccount,
+      updateAccount,
       updateAccountBalance,
       archiveAccount,
       addLoan,
+      updateLoan,
       deleteLoan,
       markLoanPaid,
       undoLoanPayment,
+      addBill,
+      markBillPaid,
+      deleteBill,
       logTransaction,
       deleteTransaction,
       payCreditCard,
@@ -1035,12 +1316,17 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       today,
       addAccount,
+      updateAccount,
       updateAccountBalance,
       archiveAccount,
       addLoan,
+      updateLoan,
       deleteLoan,
       markLoanPaid,
       undoLoanPayment,
+      addBill,
+      markBillPaid,
+      deleteBill,
       logTransaction,
       deleteTransaction,
       payCreditCard,

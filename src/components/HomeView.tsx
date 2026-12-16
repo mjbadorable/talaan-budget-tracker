@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  computeBillStatus,
   computeLoanSummary,
   computeSafeToSpend,
   formatPHP,
@@ -42,10 +43,42 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
         state.accounts,
         state.loans,
         today,
-        state.settings.payDays
+        state.settings.payDays,
+        state.bills
       ),
-    [state.accounts, state.loans, today, state.settings.payDays]
+    [state.accounts, state.loans, state.bills, today, state.settings.payDays]
   );
+
+  const urgentAlerts = useMemo(() => {
+    const items: Array<{ id: string; title: string; dueDate: string; amountCents: number; overdue: boolean }> = [];
+    for (const loan of state.loans) {
+      if (loan.status !== "active" || loan.kind === "receivable") continue;
+      const s = computeLoanSummary(loan, today, state.settings.reminderLeadDays);
+      if (s.nextDueDate && (s.dueStatus === "overdue" || s.dueStatus === "due_soon")) {
+        items.push({
+          id: loan.id,
+          title: loan.title,
+          dueDate: s.nextDueDate,
+          amountCents: loan.monthlyAmountCents,
+          overdue: s.dueStatus === "overdue",
+        });
+      }
+    }
+    for (const bill of state.bills) {
+      if (!bill.isActive) continue;
+      const b = computeBillStatus(bill, today, state.settings.reminderLeadDays);
+      if (b.dueStatus === "overdue" || b.dueStatus === "due_soon") {
+        items.push({
+          id: bill.id,
+          title: bill.title,
+          dueDate: b.dueDate,
+          amountCents: bill.amountCents,
+          overdue: b.dueStatus === "overdue",
+        });
+      }
+    }
+    return items.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }, [state.loans, state.bills, today, state.settings.reminderLeadDays]);
 
   const totalRemainingDebtCents = useMemo(
     () =>
@@ -117,6 +150,36 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
 
   return (
     <div className="space-y-6">
+      {/* v2 In-App Due-Soon / Overdue Alerts Banner */}
+      {urgentAlerts.length > 0 && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-amber-900 dark:text-amber-200">
+                {urgentAlerts.length} payment{urgentAlerts.length > 1 ? "s" : ""} need attention
+              </p>
+              <p className="text-amber-800/90 dark:text-amber-300/90 mt-0.5 tabular-nums">
+                {urgentAlerts
+                  .slice(0, 3)
+                  .map(
+                    (a) =>
+                      `${a.title} (${formatPHP(a.amountCents)} · ${a.overdue ? "Overdue" : a.dueDate})`
+                  )
+                  .join(" · ")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("loans")}
+            className="shrink-0 self-start sm:self-center rounded-lg border border-amber-600/30 bg-[var(--surface)] px-3 py-1.5 font-medium hover:opacity-90"
+          >
+            Review
+          </button>
+        </div>
+      )}
+
       {/* Editorial Hero: Safe to Spend */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
         <div className="flex items-start justify-between gap-4">

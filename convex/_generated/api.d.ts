@@ -9,6 +9,7 @@
  */
 
 import type * as ledger from "../ledger.js";
+import type * as reminders from "../reminders.js";
 
 import type {
   ApiFromModules,
@@ -18,6 +19,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   ledger: typeof ledger;
+  reminders: typeof reminders;
 }>;
 
 /**

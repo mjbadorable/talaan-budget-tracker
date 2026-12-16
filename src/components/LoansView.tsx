@@ -5,27 +5,50 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
 import {
+  computeBillStatus,
   computeLoanSummary,
   formatPHP,
   generateLoanSchedule,
   parsePHPToCents,
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
-import type { LoanKind } from "@/lib/types";
+import { EXPENSE_CATEGORIES } from "@/lib/types";
+import type { Loan, LoanKind } from "@/lib/types";
 
 export function LoansView() {
-  const { state, today, addLoan, deleteLoan, markLoanPaid, undoLoanPayment } =
-    useLedger();
+  const {
+    state,
+    today,
+    addLoan,
+    updateLoan,
+    deleteLoan,
+    markLoanPaid,
+    undoLoanPayment,
+    addBill,
+    markBillPaid,
+    deleteBill,
+  } = useLedger();
 
-  const [tab, setTab] = useState<"my_loans" | "receivable" | "completed">("my_loans");
+  const [tab, setTab] = useState<"my_loans" | "bills" | "receivable" | "completed">("my_loans");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
+  const [showAddBill, setShowAddBill] = useState(false);
+
+  // Add Bill form state
+  const [billTitle, setBillTitle] = useState("");
+  const [billCategory, setBillCategory] = useState<string>("Bills & Utilities");
+  const [billAmountStr, setBillAmountStr] = useState("");
+  const [billDueDay, setBillDueDay] = useState("15");
+  const [billAccountId, setBillAccountId] = useState("");
+  const [billNote, setBillNote] = useState("");
 
   // Add Loan form state
   const [kind, setKind] = useState<LoanKind>("installment");
@@ -97,6 +120,22 @@ export function LoansView() {
     );
   }, [state.loans, tab]);
 
+  const openEditLoan = (loan: Loan) => {
+    setEditingLoan(loan);
+    setKind(loan.kind);
+    setTitle(loan.title);
+    setCounterparty(loan.counterparty);
+    setMonthlyStr((loan.monthlyAmountCents / 100).toString());
+    setTotalTerms(String(loan.totalTerms));
+    setPaidTerms(String(loan.paidTerms));
+    setDueDay(String(loan.dueDay));
+    setStartDate(loan.startDate);
+    setDefaultAccountId(loan.defaultAccountId ?? liquidAccounts[0]?.id ?? "");
+    setLinkedCardId(loan.linkedCardId ?? creditCards[0]?.id ?? "");
+    setNote(loan.note ?? "");
+    setShowAdd(true);
+  };
+
   const handleAddLoan = (e: React.FormEvent) => {
     e.preventDefault();
     const monthlyAmountCents = parsePHPToCents(monthlyStr);
@@ -105,27 +144,66 @@ export function LoansView() {
     const day = Math.max(1, Math.min(31, Number.parseInt(dueDay, 10) || 15));
     if (!title.trim() || !counterparty.trim() || monthlyAmountCents <= 0) return;
 
-    addLoan({
-      kind,
-      title: title.trim(),
-      counterparty: counterparty.trim(),
-      principalCents: monthlyAmountCents * terms,
-      monthlyAmountCents,
-      totalTerms: terms,
-      paidTerms: paid,
-      dueDay: day,
-      startDate,
-      defaultAccountId: defaultAccountId || liquidAccounts[0]?.id,
-      linkedCardId: kind === "cc_installment" ? linkedCardId || creditCards[0]?.id : undefined,
-      note: note.trim() || undefined,
-    });
+    if (editingLoan) {
+      updateLoan(editingLoan.id, {
+        title: title.trim(),
+        counterparty: counterparty.trim(),
+        monthlyAmountCents,
+        totalTerms: terms,
+        paidTerms: paid,
+        dueDay: day,
+        startDate,
+        defaultAccountId: defaultAccountId || liquidAccounts[0]?.id,
+        linkedCardId:
+          editingLoan.kind === "cc_installment"
+            ? linkedCardId || creditCards[0]?.id
+            : undefined,
+        note: note.trim() || undefined,
+      });
+    } else {
+      addLoan({
+        kind,
+        title: title.trim(),
+        counterparty: counterparty.trim(),
+        principalCents: monthlyAmountCents * terms,
+        monthlyAmountCents,
+        totalTerms: terms,
+        paidTerms: paid,
+        dueDay: day,
+        startDate,
+        defaultAccountId: defaultAccountId || liquidAccounts[0]?.id,
+        linkedCardId:
+          kind === "cc_installment" ? linkedCardId || creditCards[0]?.id : undefined,
+        note: note.trim() || undefined,
+      });
+    }
 
+    setEditingLoan(null);
     setTitle("");
     setCounterparty("");
     setMonthlyStr("");
     setPaidTerms("0");
     setNote("");
     setShowAdd(false);
+  };
+
+  const handleAddBill = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountCents = parsePHPToCents(billAmountStr);
+    const day = Math.max(1, Math.min(31, Number.parseInt(billDueDay, 10) || 15));
+    if (!billTitle.trim() || amountCents <= 0) return;
+    addBill({
+      title: billTitle.trim(),
+      category: billCategory,
+      amountCents,
+      dueDay: day,
+      defaultAccountId: billAccountId || liquidAccounts[0]?.id,
+      note: billNote.trim() || undefined,
+    });
+    setBillTitle("");
+    setBillAmountStr("");
+    setBillNote("");
+    setShowAddBill(false);
   };
 
   return (
@@ -138,14 +216,27 @@ export function LoansView() {
             Set once, track progress automatically, and mark terms paid in one tap.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
-        >
-          <Plus className="h-4 w-4" />
-          Add Loan
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAddBill(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-medium hover:bg-[var(--surface-muted)] transition-colors duration-150"
+          >
+            <Plus className="h-4 w-4" />
+            Add Bill
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingLoan(null);
+              setShowAdd(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
+          >
+            <Plus className="h-4 w-4" />
+            Add Loan
+          </button>
+        </div>
       </div>
 
       {/* 4-Metric Summary Strip */}
@@ -175,10 +266,11 @@ export function LoansView() {
       </div>
 
       {/* Segmented Tabs */}
-      <div className="inline-flex rounded-xl bg-[var(--surface-muted)] p-1 text-xs font-medium">
+      <div className="inline-flex flex-wrap rounded-xl bg-[var(--surface-muted)] p-1 text-xs font-medium">
         {(
           [
             ["my_loans", "My Loans"],
+            ["bills", "Bills & Subs"],
             ["receivable", "Owed to Me"],
             ["completed", "Completed"],
           ] as const
@@ -198,8 +290,77 @@ export function LoansView() {
         ))}
       </div>
 
-      {/* Loan Cards */}
-      {filteredLoans.length === 0 ? (
+      {/* Bills & Subscriptions Tab */}
+      {tab === "bills" ? (
+        state.bills.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
+            No recurring bills or subscriptions yet. Click <strong>+ Add Bill</strong> to track rent, Wi-Fi, or subscriptions.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {state.bills.map((bill) => {
+              const status = computeBillStatus(
+                bill,
+                today,
+                state.settings.reminderLeadDays
+              );
+              const payAcc =
+                bill.defaultAccountId ?? liquidAccounts[0]?.id ?? activeAccounts[0]?.id;
+              return (
+                <article
+                  key={bill.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-base font-semibold tracking-tight">
+                          {bill.title}
+                        </h2>
+                        <span className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] text-[var(--fg-muted)]">
+                          {bill.category}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--fg-muted)] mt-1">
+                        Due day {bill.dueDay} &middot; This month: {status.dueDate}
+                      </p>
+                    </div>
+                    <span className="text-base font-semibold tabular-nums">
+                      {formatPHP(bill.amountCents)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
+                    {status.isPaidThisMonth ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Paid this month
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!payAcc}
+                        onClick={() => payAcc && markBillPaid(bill.id, payAcc)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-3.5 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Mark Paid
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteBill(bill.id)}
+                      aria-label="Delete bill"
+                      className="rounded-xl border border-[var(--border)] p-1.5 text-[var(--fg-muted)] hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : filteredLoans.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
           No entries in this tab yet. Click <strong>+ Add Loan</strong> to track one.
         </div>
@@ -279,6 +440,14 @@ export function LoansView() {
                         Undo
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => openEditLoan(loan)}
+                      aria-label="Edit loan"
+                      className="rounded-xl border border-[var(--border)] p-2 text-[var(--fg-muted)] hover:text-[var(--fg)] transition-colors duration-150"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => deleteLoan(loan.id)}
@@ -399,10 +568,15 @@ export function LoansView() {
         >
           <div className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold tracking-tight">Add Loan / Installment</h2>
+              <h2 className="text-base font-semibold tracking-tight">
+                {editingLoan ? "Edit Loan" : "Add Loan / Installment"}
+              </h2>
               <button
                 type="button"
-                onClick={() => setShowAdd(false)}
+                onClick={() => {
+                  setEditingLoan(null);
+                  setShowAdd(false);
+                }}
                 className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
               >
                 <X className="h-4 w-4" />
@@ -574,7 +748,104 @@ export function LoansView() {
                 type="submit"
                 className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
               >
-                Save Loan Schedule
+                {editingLoan ? "Save Changes" : "Save Loan Schedule"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Recurring Bill Modal */}
+      {showAddBill && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Recurring Bill"
+        >
+          <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold">Add Recurring Bill / Subscription</h2>
+              <button
+                type="button"
+                onClick={() => setShowAddBill(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddBill} className="space-y-3.5">
+              <div>
+                <label className="block text-xs text-[var(--fg-muted)] mb-1">Bill Name</label>
+                <input
+                  required
+                  value={billTitle}
+                  onChange={(e) => setBillTitle(e.target.value)}
+                  placeholder="e.g. PLDT Fiber, Meralco, Rent, Spotify"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Monthly Amount (₱)</label>
+                  <input
+                    required
+                    inputMode="decimal"
+                    value={billAmountStr}
+                    onChange={(e) => setBillAmountStr(e.target.value)}
+                    placeholder="1699"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Due Day (1-31)</label>
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={billDueDay}
+                    onChange={(e) => setBillDueDay(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Category</label>
+                  <select
+                    value={billCategory}
+                    onChange={(e) => setBillCategory(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  >
+                    {EXPENSE_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--fg-muted)] mb-1">Payment Wallet</label>
+                  <select
+                    value={billAccountId}
+                    onChange={(e) => setBillAccountId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  >
+                    {liquidAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
+              >
+                Save Recurring Bill
               </button>
             </form>
           </div>

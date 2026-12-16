@@ -75,6 +75,20 @@ export interface BudgetCap {
   limitCents: number;
 }
 
+export interface RecurringBill {
+  id: string;
+  title: string;
+  category: string;
+  amountCents: number;
+  /** 1..31, automatically clamped to month-end. */
+  dueDay: number;
+  defaultAccountId?: string;
+  /** YYYY-MM of the most recent month this bill was marked paid. */
+  lastPaidMonth?: string;
+  isActive: boolean;
+  note?: string;
+}
+
 export interface UserSettings {
   payCycle: "monthly" | "semi_monthly";
   payDays: number[];

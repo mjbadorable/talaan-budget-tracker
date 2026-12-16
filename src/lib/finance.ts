@@ -3,6 +3,7 @@ import type {
   BudgetCap,
   BudgetPeriod,
   Loan,
+  RecurringBill,
   Transaction,
   TransactionType,
 } from "./types";
@@ -247,19 +248,45 @@ export function computeCardMetrics(account: Account): CardMetrics {
   };
 }
 
+export interface BillStatusSummary {
+  dueDate: string;
+  isPaidThisMonth: boolean;
+  dueStatus: DueStatus;
+  daysUntilDue: number;
+}
+
+export function computeBillStatus(
+  bill: RecurringBill,
+  today: string,
+  leadDays = 3
+): BillStatusSummary {
+  const { year, month } = parseISODate(today);
+  const currentMonth = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+  const maxDay = daysInMonth(year, month);
+  const dueDate = toISODate(year, month, Math.min(Math.max(1, bill.dueDay), maxDay));
+  const isPaidThisMonth = bill.lastPaidMonth === currentMonth;
+  const daysUntilDue = diffDays(today, dueDate);
+  const dueStatus: DueStatus = isPaidThisMonth
+    ? "paid"
+    : getDueStatus(dueDate, today, leadDays);
+  return { dueDate, isPaidThisMonth, dueStatus, daysUntilDue };
+}
+
 export interface SafeToSpendResult {
   liquidCashCents: number;
   upcomingObligationsCents: number;
   safeToSpendCents: number;
   nextPayday: string;
   upcomingLoans: Array<{ loan: Loan; dueDate: string; dueStatus: DueStatus }>;
+  upcomingBills: Array<{ bill: RecurringBill; dueDate: string; dueStatus: DueStatus }>;
 }
 
 export function computeSafeToSpend(
   accounts: Account[],
   loans: Loan[],
   today: string,
-  payDays: number[]
+  payDays: number[],
+  bills: RecurringBill[] = []
 ): SafeToSpendResult {
   const nextPayday = getNextPayday(today, payDays);
 
@@ -268,6 +295,7 @@ export function computeSafeToSpend(
     .reduce((sum, a) => sum + a.balanceCents, 0);
 
   const upcomingLoans: SafeToSpendResult["upcomingLoans"] = [];
+  const upcomingBills: SafeToSpendResult["upcomingBills"] = [];
   let upcomingObligationsCents = 0;
 
   for (const loan of loans) {
@@ -284,7 +312,22 @@ export function computeSafeToSpend(
     }
   }
 
+  for (const bill of bills) {
+    if (!bill.isActive) continue;
+    const status = computeBillStatus(bill, today);
+    if (status.isPaidThisMonth) continue;
+    if (status.dueDate <= nextPayday) {
+      upcomingObligationsCents += bill.amountCents;
+      upcomingBills.push({
+        bill,
+        dueDate: status.dueDate,
+        dueStatus: status.dueStatus,
+      });
+    }
+  }
+
   upcomingLoans.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  upcomingBills.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   return {
     liquidCashCents,
@@ -292,6 +335,7 @@ export function computeSafeToSpend(
     safeToSpendCents: liquidCashCents - upcomingObligationsCents,
     nextPayday,
     upcomingLoans,
+    upcomingBills,
   };
 }
 
@@ -583,7 +627,11 @@ function escapeICSText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 }
 
-export function generateCalendarICS(loans: Loan[], accounts: Account[] = []): string {
+export function generateCalendarICS(
+  loans: Loan[],
+  accounts: Account[] = [],
+  bills: RecurringBill[] = []
+): string {
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -625,6 +673,21 @@ export function generateCalendarICS(loans: Loan[], accounts: Account[] = []): st
       `DTEND;VALUE=DATE:${formatICSDate(addDays(dueISO, 1))}`,
       `SUMMARY:${escapeICSText(`Credit Card Due: ${acc.name}`)}`,
       `DESCRIPTION:${escapeICSText(`Current Balance: ${formatPHP(acc.balanceCents)}`)}`,
+      "END:VEVENT"
+    );
+  }
+
+  for (const bill of bills) {
+    if (!bill.isActive) continue;
+    const status = computeBillStatus(bill, today);
+    if (status.isPaidThisMonth) continue;
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:talaan-bill-${bill.id}-${year}-${month}@talaan.local`,
+      `DTSTART;VALUE=DATE:${formatICSDate(status.dueDate)}`,
+      `DTEND;VALUE=DATE:${formatICSDate(addDays(status.dueDate, 1))}`,
+      `SUMMARY:${escapeICSText(`Bill Due: ${bill.title}`)}`,
+      `DESCRIPTION:${escapeICSText(`${bill.category} — ${formatPHP(bill.amountCents)}`)}`,
       "END:VEVENT"
     );
   }
