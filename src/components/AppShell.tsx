@@ -10,6 +10,7 @@ import {
   HardDrive,
   Home,
   Layers,
+  LogOut,
   Moon,
   Plus,
   Settings,
@@ -18,6 +19,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useAuthSession } from "@/components/CloudAuthGate";
 import { useLedger } from "@/lib/store";
 
 export type NavTab = "home" | "loans" | "calendar" | "accounts" | "reports";
@@ -43,6 +45,7 @@ export function AppShell({
   onOpenQuickLog,
   children,
 }: AppShellProps) {
+  const auth = useAuthSession();
   const {
     state,
     today,
@@ -173,6 +176,19 @@ export function AppShell({
             <Settings className="h-3.5 w-3.5" />
             Payday & Data
           </button>
+          {auth.mode === "cloud" && (
+            <button
+              type="button"
+              onClick={auth.signOut}
+              className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-rose-600"
+              title={auth.email ?? "Sign out"}
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{auth.email ?? "Sign out"}</span>
+              </span>
+            </button>
+          )}
         </div>
       </aside>
 

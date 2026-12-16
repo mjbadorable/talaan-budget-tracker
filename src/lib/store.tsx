@@ -8,6 +8,10 @@ import React, {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { useAuthSession } from "@/components/CloudAuthGate";
 import { addMonthsClamped, getManilaToday } from "./finance";
 import type {
   Account,
@@ -330,7 +334,7 @@ function noopSubscribe(): () => void {
   return () => {};
 }
 
-export function LedgerProvider({ children }: { children: React.ReactNode }) {
+function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
   const state = useSyncExternalStore(
     subscribeStore,
     readClientState,
@@ -757,6 +761,308 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   return (
     <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>
   );
+}
+
+function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
+  const snapshot = useQuery(api.ledger.getLedgerSnapshot);
+  const addAccountMut = useMutation(api.ledger.addAccount);
+  const updateBalanceMut = useMutation(api.ledger.updateAccountBalance);
+  const archiveAccountMut = useMutation(api.ledger.archiveAccount);
+  const addLoanMut = useMutation(api.ledger.addLoan);
+  const deleteLoanMut = useMutation(api.ledger.deleteLoan);
+  const markLoanPaidMut = useMutation(api.ledger.markLoanPaid);
+  const undoLoanPaymentMut = useMutation(api.ledger.undoLoanPayment);
+  const logTxMut = useMutation(api.ledger.logTransaction);
+  const deleteTxMut = useMutation(api.ledger.deleteTransaction);
+  const upsertBudgetMut = useMutation(api.ledger.upsertBudgetCap);
+  const updateSettingsMut = useMutation(api.ledger.updateSettings);
+
+  const today = useSyncExternalStore(
+    noopSubscribe,
+    getManilaToday,
+    () => SERVER_ANCHOR_DATE
+  );
+
+  const state = useMemo<LedgerState>(() => {
+    if (!snapshot) return createEmptyState();
+    return {
+      accounts: snapshot.accounts.map((a) => ({
+        id: a._id,
+        name: a.name,
+        type: a.type,
+        balanceCents: a.balanceCents,
+        creditLimitCents: a.creditLimitCents,
+        statementDay: a.statementDay,
+        dueDay: a.dueDay,
+        utilizationWarnPct: a.utilizationWarnPct,
+        isArchived: a.isArchived,
+      })),
+      loans: snapshot.loans.map((l) => ({
+        id: l._id,
+        kind: l.kind,
+        title: l.title,
+        counterparty: l.counterparty,
+        principalCents: l.principalCents,
+        monthlyAmountCents: l.monthlyAmountCents,
+        totalTerms: l.totalTerms,
+        paidTerms: l.paidTerms,
+        dueDay: l.dueDay,
+        startDate: l.startDate,
+        defaultAccountId: l.defaultAccountId,
+        linkedCardId: l.linkedCardId,
+        status: l.status,
+        note: l.note,
+      })),
+      loanPayments: snapshot.loanPayments.map((p) => ({
+        id: p._id,
+        loanId: p.loanId,
+        termNumber: p.termNumber,
+        dueDate: p.dueDate,
+        paidDate: p.paidDate,
+        amountCents: p.amountCents,
+        accountId: p.accountId,
+        transactionId: p.transactionId,
+        note: p.note,
+      })),
+      transactions: snapshot.transactions.map((t) => ({
+        id: t._id,
+        type: t.type,
+        amountCents: t.amountCents,
+        category: t.category,
+        accountId: t.accountId,
+        toAccountId: t.toAccountId,
+        loanId: t.loanId,
+        occurredOn: t.occurredOn,
+        note: t.note,
+      })),
+      budgets: snapshot.budgets.map((b) => ({
+        id: b._id,
+        category: b.category,
+        period: b.period,
+        limitCents: b.limitCents,
+      })),
+      settings: snapshot.settings
+        ? {
+            payCycle: snapshot.settings.payCycle,
+            payDays: snapshot.settings.payDays,
+            reminderLeadDays: snapshot.settings.reminderLeadDays,
+            theme: snapshot.settings.theme,
+          }
+        : {
+            payCycle: "semi_monthly",
+            payDays: [15, 30],
+            reminderLeadDays: 3,
+            theme: "system",
+          },
+    };
+  }, [snapshot]);
+
+  const hydrated = snapshot !== undefined;
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const useDark =
+      state.settings.theme === "dark" ||
+      (state.settings.theme === "system" && prefersDark);
+    root.classList.toggle("dark", useDark);
+  }, [state.settings.theme, hydrated]);
+
+  const addAccount = useCallback(
+    (input: Omit<Account, "id" | "isArchived">) => {
+      void addAccountMut(input);
+    },
+    [addAccountMut]
+  );
+
+  const updateAccountBalance = useCallback(
+    (accountId: string, balanceCents: number) => {
+      void updateBalanceMut({
+        accountId: accountId as Id<"accounts">,
+        balanceCents,
+      });
+    },
+    [updateBalanceMut]
+  );
+
+  const archiveAccount = useCallback(
+    (accountId: string) => {
+      void archiveAccountMut({ accountId: accountId as Id<"accounts"> });
+    },
+    [archiveAccountMut]
+  );
+
+  const addLoan = useCallback(
+    (input: Omit<Loan, "id" | "status">) => {
+      void addLoanMut({
+        ...input,
+        defaultAccountId: input.defaultAccountId
+          ? (input.defaultAccountId as Id<"accounts">)
+          : undefined,
+        linkedCardId: input.linkedCardId
+          ? (input.linkedCardId as Id<"accounts">)
+          : undefined,
+      });
+    },
+    [addLoanMut]
+  );
+
+  const deleteLoan = useCallback(
+    (loanId: string) => {
+      void deleteLoanMut({ loanId: loanId as Id<"loans"> });
+    },
+    [deleteLoanMut]
+  );
+
+  const markLoanPaid = useCallback(
+    (loanId: string, accountId: string, paidDate?: string, note?: string) => {
+      void markLoanPaidMut({
+        loanId: loanId as Id<"loans">,
+        accountId: accountId as Id<"accounts">,
+        paidDate: paidDate ?? getManilaToday(),
+        note,
+      });
+    },
+    [markLoanPaidMut]
+  );
+
+  const undoLoanPayment = useCallback(
+    (paymentId: string) => {
+      void undoLoanPaymentMut({ paymentId: paymentId as Id<"loanPayments"> });
+    },
+    [undoLoanPaymentMut]
+  );
+
+  const logTransaction = useCallback(
+    (input: Omit<Transaction, "id">) => {
+      void logTxMut({
+        type: input.type,
+        amountCents: input.amountCents,
+        category: input.category,
+        accountId: input.accountId as Id<"accounts">,
+        toAccountId: input.toAccountId
+          ? (input.toAccountId as Id<"accounts">)
+          : undefined,
+        occurredOn: input.occurredOn,
+        note: input.note,
+      });
+    },
+    [logTxMut]
+  );
+
+  const deleteTransaction = useCallback(
+    (txId: string) => {
+      void deleteTxMut({ txId: txId as Id<"transactions"> });
+    },
+    [deleteTxMut]
+  );
+
+  const payCreditCard = useCallback(
+    (
+      fromAccountId: string,
+      cardAccountId: string,
+      amountCents: number,
+      paidDate?: string
+    ) => {
+      void logTxMut({
+        type: "cc_payment",
+        amountCents,
+        category: "Bills & Utilities",
+        accountId: fromAccountId as Id<"accounts">,
+        toAccountId: cardAccountId as Id<"accounts">,
+        occurredOn: paidDate ?? getManilaToday(),
+        note: "Credit card payment",
+      });
+    },
+    [logTxMut]
+  );
+
+  const upsertBudgetCap = useCallback(
+    (category: string, period: BudgetPeriod, limitCents: number) => {
+      void upsertBudgetMut({ category, period, limitCents });
+    },
+    [upsertBudgetMut]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<UserSettings>) => {
+      void updateSettingsMut({ ...state.settings, ...patch });
+    },
+    [updateSettingsMut, state.settings]
+  );
+
+  const resetToEmpty = useCallback(() => {
+    // Cloud ledger does not bulk-wipe on click for safety
+  }, []);
+
+  const loadSampleData = useCallback(() => {
+    // Cloud ledger uses real user data
+  }, []);
+
+  const importBackupJSON = useCallback(
+    (): { ok: boolean; error?: string } => ({
+      ok: false,
+      error: "JSON restore is available in Local Mode. Cloud data is synced live in Convex.",
+    }),
+    []
+  );
+
+  const value = useMemo<LedgerContextValue>(
+    () => ({
+      state,
+      hydrated,
+      today,
+      addAccount,
+      updateAccountBalance,
+      archiveAccount,
+      addLoan,
+      deleteLoan,
+      markLoanPaid,
+      undoLoanPayment,
+      logTransaction,
+      deleteTransaction,
+      payCreditCard,
+      upsertBudgetCap,
+      updateSettings,
+      resetToEmpty,
+      loadSampleData,
+      importBackupJSON,
+      cloudConfigured: true,
+    }),
+    [
+      state,
+      hydrated,
+      today,
+      addAccount,
+      updateAccountBalance,
+      archiveAccount,
+      addLoan,
+      deleteLoan,
+      markLoanPaid,
+      undoLoanPayment,
+      logTransaction,
+      deleteTransaction,
+      payCreditCard,
+      upsertBudgetCap,
+      updateSettings,
+      resetToEmpty,
+      loadSampleData,
+      importBackupJSON,
+    ]
+  );
+
+  return (
+    <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>
+  );
+}
+
+export function LedgerProvider({ children }: { children: React.ReactNode }) {
+  const auth = useAuthSession();
+  if (auth.mode === "cloud") {
+    return <ConvexLedgerProvider>{children}</ConvexLedgerProvider>;
+  }
+  return <LocalLedgerProvider>{children}</LocalLedgerProvider>;
 }
 
 export function useLedger(): LedgerContextValue {
