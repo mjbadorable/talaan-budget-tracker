@@ -15,6 +15,7 @@ import { computeCardMetrics, formatPHP, parsePHPToCents } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
 import { PremiumSelect } from "./PremiumControls";
+import { SpringProgressBar } from "./MotionPrimitives";
 
 export function AccountsView() {
   const {
@@ -281,14 +282,13 @@ export function AccountsView() {
                     </span>
                   </div>
 
-                  {/* Utilization Bar */}
+                  {/* Utilization Bar (Spring) */}
                   <div className="space-y-1.5">
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                      <div
-                        className={`h-full rounded-full transition-all duration-200 ${barColor}`}
-                        style={{ width: `${Math.min(100, m.utilizationPct)}%` }}
-                      />
-                    </div>
+                    <SpringProgressBar
+                      pct={m.utilizationPct}
+                      barClassName={barColor}
+                      trackClassName="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]"
+                    />
                     <div className="grid grid-cols-3 text-xs tabular-nums pt-1">
                       <div>
                         <span className="text-[var(--fg-muted)] block">Used</span>

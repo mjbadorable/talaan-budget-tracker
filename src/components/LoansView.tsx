@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { motion } from "motion/react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -24,6 +25,7 @@ import { EXPENSE_CATEGORIES } from "@/lib/types";
 import type { Loan, LoanKind } from "@/lib/types";
 import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
 import { DebtAdvisorPanel } from "./DebtAdvisorPanel";
+import { IOS_SPRING, SpringProgressBar } from "./MotionPrimitives";
 
 export function LoansView() {
   const {
@@ -270,7 +272,7 @@ export function LoansView() {
         </div>
       </div>
 
-      {/* Segmented Tabs */}
+      {/* Segmented Tabs (Sliding iOS Pill) */}
       <div className="inline-flex flex-wrap rounded-xl bg-[var(--surface-muted)] p-1 text-xs font-medium">
         {(
           [
@@ -285,16 +287,23 @@ export function LoansView() {
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
+            className={`relative inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
               tab === key
-                ? "bg-[var(--surface)] text-[var(--fg)] shadow-xs"
+                ? "text-[var(--fg)]"
                 : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
             }`}
           >
-            {key === "advisor" && (
-              <Sparkles className="h-3 w-3 text-emerald-500" />
+            {tab === key && (
+              <motion.span
+                layoutId="loansSegmentPill"
+                transition={IOS_SPRING}
+                className="absolute inset-0 rounded-lg bg-[var(--surface)] shadow-xs"
+              />
             )}
-            {label}
+            {key === "advisor" && (
+              <Sparkles className="relative z-10 h-3 w-3 text-emerald-500" />
+            )}
+            <span className="relative z-10">{label}</span>
           </button>
         ))}
       </div>
@@ -483,12 +492,10 @@ export function LoansView() {
                       {summary.progressPct}%
                     </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-200"
-                      style={{ width: `${summary.progressPct}%` }}
-                    />
-                  </div>
+                  <SpringProgressBar
+                    pct={summary.progressPct}
+                    barClassName="bg-emerald-600 dark:bg-emerald-500"
+                  />
                   <div className="grid grid-cols-3 gap-2 pt-1 text-xs tabular-nums">
                     <div>
                       <span className="text-[var(--fg-muted)] block">Monthly</span>

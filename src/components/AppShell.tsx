@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { motion } from "motion/react";
 import {
   BarChart3,
   CalendarDays,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/CloudAuthGate";
+import { IOS_SPRING, SpringSheet } from "@/components/MotionPrimitives";
 import { useLedger } from "@/lib/store";
 
 export type NavTab = "home" | "loans" | "calendar" | "accounts" | "reports";
@@ -140,14 +142,21 @@ export function AppShell({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+                  className={`relative w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
                     active
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                      ? "text-[var(--accent-fg)]"
                       : "text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  {item.label}
+                  {active && (
+                    <motion.span
+                      layoutId="desktopNavPill"
+                      transition={IOS_SPRING}
+                      className="absolute inset-0 rounded-xl bg-[var(--accent)]"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-4 w-4" />
+                  <span className="relative z-10">{item.label}</span>
                 </button>
               );
             })}
@@ -295,16 +304,18 @@ export function AppShell({
       </main>
 
       {/* Mobile Floating Quick Log Button */}
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.9 }}
+        transition={IOS_SPRING}
         onClick={onOpenQuickLog}
         aria-label="Quick Log Transaction"
-        className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 h-12 w-12 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg flex items-center justify-center active:scale-95 transition-transform duration-150"
+        className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 h-12 w-12 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg flex items-center justify-center"
       >
         <Plus className="h-5 w-5" />
-      </button>
+      </motion.button>
 
-      {/* Mobile Bottom Navigation (iPhone Home Indicator safe-area) */}
+      {/* Mobile Bottom Navigation (iPhone Home Indicator safe-area + sliding pill) */}
       <nav
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
@@ -314,111 +325,121 @@ export function AppShell({
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
-              <button
+              <motion.button
                 key={item.id}
                 type="button"
+                whileTap={{ scale: 0.92 }}
                 onClick={() => onSelectTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-medium active:scale-95 transition-transform duration-150 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition-colors duration-150 ${
                   active ? "text-[var(--fg)]" : "text-[var(--fg-muted)]"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </button>
+                {active && (
+                  <motion.span
+                    layoutId="mobileNavPill"
+                    transition={IOS_SPRING}
+                    className="absolute inset-x-1.5 inset-y-0.5 rounded-xl bg-[var(--surface-muted)]"
+                  />
+                )}
+                <Icon className="relative z-10 h-4 w-4" />
+                <span className="relative z-10">{item.label}</span>
+              </motion.button>
             );
           })}
         </div>
       </nav>
 
-      {/* Account Modal */}
-      {showAccount && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="User Account"
-        >
-          <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Account</h2>
-              <button
-                type="button"
-                onClick={() => setShowAccount(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {/* Account Modal (iOS Spring Sheet) */}
+      <SpringSheet
+        open={showAccount}
+        onClose={() => setShowAccount(false)}
+        ariaLabel="User Account"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Account</h2>
+            <button
+              type="button"
+              onClick={() => setShowAccount(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-              {auth.picture ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={auth.picture}
-                  alt={auth.name ?? "Account"}
-                  referrerPolicy="no-referrer"
-                  className="h-10 w-10 rounded-full object-cover shrink-0"
-                />
-              ) : (
-                <div className="h-10 w-10 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center text-sm font-semibold shrink-0">
-                  {initials}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-sm font-semibold truncate">
-                  {auth.name ?? "Talaan Owner"}
-                </p>
-                <p className="text-xs text-[var(--fg-muted)] truncate">
-                  {auth.email ?? "Signed in"}
-                </p>
+          <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+            {auth.picture ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={auth.picture}
+                alt={auth.name ?? "Account"}
+                referrerPolicy="no-referrer"
+                className="h-10 w-10 rounded-full object-cover shrink-0"
+              />
+            ) : (
+              <div className="h-10 w-10 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center text-sm font-semibold shrink-0">
+                {initials}
               </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-sm font-semibold truncate">
+                {auth.name ?? "Talaan Owner"}
+              </p>
+              <p className="text-xs text-[var(--fg-muted)] truncate">
+                {auth.email ?? "Signed in"}
+              </p>
             </div>
+          </div>
 
-            <div className="rounded-xl bg-[var(--surface-muted)] px-3.5 py-2.5 flex items-center justify-between text-xs">
-              <span className="text-[var(--fg-muted)]">Sync Status</span>
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    cloudConfigured ? "bg-emerald-500" : "bg-amber-500"
-                  }`}
-                />
-                {cloudConfigured ? "Convex Cloud Live" : "Local Storage"}
-              </span>
-            </div>
+          <div className="rounded-xl bg-[var(--surface-muted)] px-3.5 py-2.5 flex items-center justify-between text-xs">
+            <span className="text-[var(--fg-muted)]">Sync Status</span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  cloudConfigured ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              {cloudConfigured ? "Convex Cloud Live" : "Local Storage"}
+            </span>
+          </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setShowAccount(false);
+              auth.signOut();
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 py-2.5 text-xs font-medium hover:bg-rose-500/10 transition-colors duration-150"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign out / Switch Account
+          </button>
+        </div>
+      </SpringSheet>
+
+      {/* Settings Modal (iOS Spring Sheet) */}
+      <SpringSheet
+        open={showSettings}
+        onClose={() => {
+          setConfirmClearAll(false);
+          setShowSettings(false);
+        }}
+        ariaLabel="Payday and Data Settings"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Payday & Data Settings</h2>
             <button
               type="button"
               onClick={() => {
-                setShowAccount(false);
-                auth.signOut();
+                setConfirmClearAll(false);
+                setShowSettings(false);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 py-2.5 text-xs font-medium hover:bg-rose-500/10 transition-colors duration-150"
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign out / Switch Account
+              <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Settings Modal */}
-      {showSettings && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Payday & Data Settings</h2>
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
             <div className="space-y-2">
               <p className="text-xs font-medium text-[var(--fg-muted)]">
@@ -538,9 +559,8 @@ export function AppShell({
                 </div>
               )}
             </div>
-          </div>
         </div>
-      )}
+      </SpringSheet>
     </div>
   );
 }

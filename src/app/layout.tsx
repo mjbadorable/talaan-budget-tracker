@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CloudAuthGate } from "@/components/CloudAuthGate";
+import { MotionRoot } from "@/components/MotionPrimitives";
 import { LedgerProvider } from "@/lib/store";
 import "./globals.css";
 
@@ -48,9 +49,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        <CloudAuthGate>
-          <LedgerProvider>{children}</LedgerProvider>
-        </CloudAuthGate>
+        <MotionRoot>
+          <CloudAuthGate>
+            <LedgerProvider>{children}</LedgerProvider>
+          </CloudAuthGate>
+        </MotionRoot>
       </body>
     </html>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { AppShell } from "@/components/AppShell";
 import type { NavTab } from "@/components/AppShell";
 import { HomeView } from "@/components/HomeView";
@@ -29,18 +30,26 @@ export default function TalaanPage() {
           <div className="h-56 rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
         </div>
       ) : (
-        <>
-          {activeTab === "home" && (
-            <HomeView
-              onOpenQuickLog={() => setQuickLogOpen(true)}
-              onNavigate={setActiveTab}
-            />
-          )}
-          {activeTab === "loans" && <LoansView />}
-          {activeTab === "calendar" && <CalendarView />}
-          {activeTab === "accounts" && <AccountsView />}
-          {activeTab === "reports" && <ReportsView />}
-        </>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {activeTab === "home" && (
+              <HomeView
+                onOpenQuickLog={() => setQuickLogOpen(true)}
+                onNavigate={setActiveTab}
+              />
+            )}
+            {activeTab === "loans" && <LoansView />}
+            {activeTab === "calendar" && <CalendarView />}
+            {activeTab === "accounts" && <AccountsView />}
+            {activeTab === "reports" && <ReportsView />}
+          </motion.div>
+        </AnimatePresence>
       )}
 
       <QuickLogModal

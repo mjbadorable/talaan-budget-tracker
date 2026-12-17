@@ -19,6 +19,7 @@ import {
   parseQuickLog,
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
+import { AnimatedPeso } from "./MotionPrimitives";
 
 interface HomeViewProps {
   onOpenQuickLog: () => void;
@@ -221,7 +222,7 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
                 safe.safeToSpendCents < 0 ? "text-rose-600 dark:text-rose-400" : ""
               }`}
             >
-              {formatPHP(safe.safeToSpendCents)}
+              <AnimatedPeso cents={safe.safeToSpendCents} />
             </h1>
             <p className="mt-2 text-xs text-[var(--fg-muted)] tabular-nums">
               {formatPHP(safe.liquidCashCents)} liquid cash &minus;{" "}
