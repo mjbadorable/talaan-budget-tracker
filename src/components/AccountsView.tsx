@@ -471,7 +471,9 @@ export function AccountsView() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-[var(--fg-muted)] mb-1">Warn %</label>
+                    <label className="block text-xs text-[var(--fg-muted)] mb-1" title="Turns the bar yellow when usage reaches this %">
+                      Alert at (%)
+                    </label>
                     <input
                       type="number"
                       min={10}

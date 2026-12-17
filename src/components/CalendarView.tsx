@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -23,9 +24,11 @@ interface CalendarEvent {
   date: string;
   kind: "loan" | "bill" | "receivable" | "cc_due" | "cc_stmt";
   title: string;
+  shortTitle: string;
   subtitle: string;
   amountCents?: number;
   isPaid: boolean;
+  isOverdue: boolean;
   loan?: Loan;
   bill?: RecurringBill;
 }
@@ -44,6 +47,14 @@ const MONTH_NAMES = [
   "November",
   "December",
 ];
+
+function formatCompactPHP(cents: number): string {
+  const pesos = Math.round(cents / 100);
+  if (pesos >= 10000) {
+    return `₱${(pesos / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return `₱${pesos.toLocaleString("en-PH")}`;
+}
 
 export function CalendarView() {
   const { state, today, markLoanPaid, markBillPaid } = useLedger();
@@ -83,9 +94,11 @@ export function CalendarView() {
           date: slot.dueDate,
           kind: loan.kind === "receivable" ? "receivable" : "loan",
           title: loan.title,
+          shortTitle: loan.title,
           subtitle: `${loan.counterparty} · Term ${slot.termNumber}/${loan.totalTerms}`,
           amountCents: slot.amountCents,
           isPaid: slot.status === "paid",
+          isOverdue: slot.status === "overdue",
           loan,
         });
       }
@@ -101,9 +114,11 @@ export function CalendarView() {
           date: dueISO,
           kind: "cc_due",
           title: `${acc.name} — Due Date`,
+          shortTitle: `${acc.name} Due`,
           subtitle: "Credit card payment due",
           amountCents: acc.balanceCents,
           isPaid: acc.balanceCents === 0,
+          isOverdue: acc.balanceCents > 0 && dueISO < today,
         });
       }
       if (acc.statementDay) {
@@ -113,8 +128,10 @@ export function CalendarView() {
           date: stmtISO,
           kind: "cc_stmt",
           title: `${acc.name} — Statement Cut-Off`,
+          shortTitle: `${acc.name} Cut-off`,
           subtitle: "Billing cycle closes",
           isPaid: false,
+          isOverdue: false,
         });
       }
     }
@@ -123,23 +140,46 @@ export function CalendarView() {
     for (const bill of state.bills) {
       if (!bill.isActive) continue;
       const billISO = toISODate(year, month, Math.min(bill.dueDay, maxDay));
+      const isPaid = bill.lastPaidMonth === ymKey;
       push({
         id: `bill_${bill.id}_${ymKey}`,
         date: billISO,
         kind: "bill",
         title: bill.title,
+        shortTitle: bill.title,
         subtitle: `Recurring · ${bill.category}`,
         amountCents: bill.amountCents,
-        isPaid: bill.lastPaidMonth === ymKey,
+        isPaid,
+        isOverdue: !isPaid && billISO < today,
         bill,
       });
     }
 
     return map;
-  }, [state.loans, state.accounts, state.bills, state.settings.reminderLeadDays, year, month, today]);
+  }, [
+    state.loans,
+    state.accounts,
+    state.bills,
+    state.settings.reminderLeadDays,
+    year,
+    month,
+    today,
+  ]);
+
+  const monthEventsList = useMemo(() => {
+    return Array.from(eventsByDate.values())
+      .flat()
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [eventsByDate]);
+
+  const monthUnpaidTotalCents = useMemo(() => {
+    return monthEventsList
+      .filter((ev) => !ev.isPaid && ev.kind !== "receivable" && ev.kind !== "cc_stmt")
+      .reduce((sum, ev) => sum + (ev.amountCents ?? 0), 0);
+  }, [monthEventsList]);
 
   const totalDays = daysInMonth(year, month);
-  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(); // 0=Sun
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
   const cells: Array<{ day: number | null; iso: string | null }> = [];
   for (let i = 0; i < firstWeekday; i++) cells.push({ day: null, iso: null });
   for (let d = 1; d <= totalDays; d++) {
@@ -177,13 +217,51 @@ export function CalendarView() {
 
   const selectedEvents = eventsByDate.get(selectedDate) ?? [];
 
+  const cellHighlightClass = (dayEvents: CalendarEvent[], isSelected: boolean, isToday: boolean) => {
+    if (isSelected) {
+      return "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)] shadow-sm";
+    }
+    if (dayEvents.length > 0) {
+      const hasOverdue = dayEvents.some((e) => e.isOverdue);
+      const hasUnpaidLoan = dayEvents.some((e) => !e.isPaid && e.kind === "loan");
+      const hasUnpaidBill = dayEvents.some((e) => !e.isPaid && e.kind === "bill");
+      const hasCard = dayEvents.some((e) => e.kind === "cc_due" || e.kind === "cc_stmt");
+      const allPaid = dayEvents.every((e) => e.isPaid);
+
+      if (hasOverdue) {
+        return "border-rose-500/70 bg-rose-500/15 hover:bg-rose-500/20";
+      }
+      if (hasUnpaidLoan) {
+        return "border-amber-500/70 bg-amber-500/15 hover:bg-amber-500/20";
+      }
+      if (hasUnpaidBill) {
+        return "border-violet-500/60 bg-violet-500/15 hover:bg-violet-500/20";
+      }
+      if (hasCard) {
+        return "border-sky-500/60 bg-sky-500/15 hover:bg-sky-500/20";
+      }
+      if (allPaid) {
+        return "border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/15";
+      }
+    }
+    if (isToday) {
+      return "border-emerald-500/70 bg-emerald-500/5";
+    }
+    return "border-[var(--border)] hover:bg-[var(--surface-muted)]";
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Due-Date Calendar</h1>
-          <p className="text-xs text-[var(--fg-muted)] mt-0.5">
-            Every loan installment and credit card due date on one monthly timeline.
+          <p className="text-xs text-[var(--fg-muted)] mt-0.5 tabular-nums">
+            {eventsByDate.size} highlighted date{eventsByDate.size === 1 ? "" : "s"} in{" "}
+            {MONTH_NAMES[month - 1]} &middot;{" "}
+            <strong className="text-[var(--fg)]">
+              {formatPHP(monthUnpaidTotalCents)}
+            </strong>{" "}
+            unpaid due
           </p>
         </div>
         <button
@@ -198,7 +276,7 @@ export function CalendarView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Calendar Grid */}
-        <section className="lg:col-span-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <section className="lg:col-span-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold">
               {MONTH_NAMES[month - 1]} {year}
@@ -245,44 +323,85 @@ export function CalendarView() {
           <div className="grid grid-cols-7 gap-1.5">
             {cells.map((cell, idx) => {
               if (!cell.day || !cell.iso) {
-                return <div key={`empty-${idx}`} className="h-14 sm:h-16" />;
+                return <div key={`empty-${idx}`} className="h-16 sm:h-20" />;
               }
               const dayEvents = eventsByDate.get(cell.iso) ?? [];
               const isSelected = cell.iso === selectedDate;
               const isToday = cell.iso === today;
+              const firstEvent = dayEvents[0];
+              const dayTotalCents = dayEvents
+                .filter((e) => !e.isPaid && e.kind !== "cc_stmt" && e.kind !== "receivable")
+                .reduce((s, e) => s + (e.amountCents ?? 0), 0);
 
               return (
                 <button
                   key={cell.iso}
                   type="button"
                   onClick={() => setSelectedDate(cell.iso!)}
-                  className={`h-14 sm:h-16 rounded-xl border p-1.5 flex flex-col items-start justify-between text-left transition-colors duration-150 ${
-                    isSelected
-                      ? "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)]"
-                      : isToday
-                        ? "border-amber-500/60 bg-amber-500/5"
-                        : "border-[var(--border)] hover:bg-[var(--surface-muted)]"
-                  }`}
+                  className={`h-16 sm:h-20 rounded-xl border p-1.5 flex flex-col items-start justify-between text-left transition-all duration-150 overflow-hidden ${cellHighlightClass(
+                    dayEvents,
+                    isSelected,
+                    isToday
+                  )}`}
                 >
-                  <span className="text-xs font-medium tabular-nums">{cell.day}</span>
-                  {dayEvents.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {dayEvents.slice(0, 4).map((ev) => (
-                        <span
-                          key={ev.id}
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            ev.isPaid
-                              ? "bg-emerald-500"
-                              : ev.kind === "loan"
+                  <div className="w-full flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold tabular-nums leading-none">
+                      {cell.day}
+                    </span>
+                    {dayEvents.length > 0 && (
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          firstEvent.isPaid
+                            ? "bg-emerald-500"
+                            : firstEvent.isOverdue
+                              ? "bg-rose-500 animate-pulse"
+                              : firstEvent.kind === "loan"
                                 ? "bg-amber-500"
-                                : ev.kind === "bill"
+                                : firstEvent.kind === "bill"
                                   ? "bg-violet-500"
-                                  : ev.kind === "cc_due" || ev.kind === "cc_stmt"
-                                    ? "bg-sky-500"
-                                    : "bg-emerald-500"
-                          }`}
-                        />
-                      ))}
+                                  : "bg-sky-500"
+                        }`}
+                      />
+                    )}
+                  </div>
+
+                  {dayEvents.length > 0 && (
+                    <div className="w-full space-y-0.5">
+                      <p
+                        className={`text-[10px] font-semibold leading-tight truncate ${
+                          isSelected ? "text-[var(--bg)]" : "text-[var(--fg)]"
+                        }`}
+                      >
+                        {firstEvent.shortTitle}
+                      </p>
+                      <div className="flex items-center justify-between gap-1">
+                        {dayTotalCents > 0 ? (
+                          <span
+                            className={`text-[9px] font-medium tabular-nums truncate ${
+                              isSelected
+                                ? "text-[var(--bg)]/80"
+                                : "text-[var(--fg-muted)]"
+                            }`}
+                          >
+                            {formatCompactPHP(dayTotalCents)}
+                          </span>
+                        ) : (
+                          <span
+                            className={`text-[9px] truncate ${
+                              isSelected
+                                ? "text-[var(--bg)]/80"
+                                : "text-[var(--fg-muted)]"
+                            }`}
+                          >
+                            {firstEvent.isPaid ? "Paid" : "Cut-off"}
+                          </span>
+                        )}
+                        {dayEvents.length > 1 && (
+                          <span className="text-[9px] font-semibold opacity-75">
+                            +{dayEvents.length - 1}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
                 </button>
@@ -293,21 +412,24 @@ export function CalendarView() {
           {/* Legend */}
           <div className="mt-4 pt-3 border-t border-[var(--border)] flex flex-wrap gap-4 text-[11px] text-[var(--fg-muted)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-500" /> Loan Due
+              <span className="h-2.5 w-2.5 rounded-sm bg-rose-500/80" /> Overdue
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-violet-500" /> Recurring Bill
+              <span className="h-2.5 w-2.5 rounded-sm bg-amber-500/80" /> Loan Due
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-sky-500" /> Credit Card
+              <span className="h-2.5 w-2.5 rounded-sm bg-violet-500/80" /> Recurring Bill
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Paid / Receivable
+              <span className="h-2.5 w-2.5 rounded-sm bg-sky-500/80" /> Credit Card
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/80" /> Paid
             </span>
           </div>
         </section>
 
-        {/* Selected Day Drawer */}
+        {/* Selected Day Drawer + Month Agenda Fallback */}
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 flex flex-col">
           <p className="text-xs font-medium uppercase tracking-wider text-[var(--fg-muted)]">
             Selected Date
@@ -316,9 +438,43 @@ export function CalendarView() {
 
           <div className="mt-4 flex-1 space-y-3">
             {selectedEvents.length === 0 ? (
-              <p className="text-sm text-[var(--fg-muted)]">
-                Nothing due on this date.
-              </p>
+              <div className="space-y-4">
+                <p className="text-xs text-[var(--fg-muted)]">
+                  Nothing due on this date.
+                </p>
+
+                {monthEventsList.length > 0 && (
+                  <div className="pt-3 border-t border-[var(--border)] space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                      All Due Dates in {MONTH_NAMES[month - 1]}
+                    </p>
+                    <div className="space-y-2">
+                      {monthEventsList.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => setSelectedDate(ev.date)}
+                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:border-[var(--fg)]/40 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium truncate">
+                              {ev.title}
+                            </p>
+                            <p className="text-[11px] text-[var(--fg-muted)] tabular-nums">
+                              {ev.date}
+                            </p>
+                          </div>
+                          {ev.amountCents !== undefined && (
+                            <span className="text-xs font-semibold tabular-nums shrink-0">
+                              {formatPHP(ev.amountCents)}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               selectedEvents.map((ev) => {
                 const payAcc =
@@ -328,11 +484,20 @@ export function CalendarView() {
                 return (
                   <div
                     key={ev.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2"
+                    className={`rounded-xl border p-3.5 space-y-2 ${
+                      ev.isOverdue
+                        ? "border-rose-500/50 bg-rose-500/10"
+                        : "border-[var(--border)] bg-[var(--bg)]"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-sm font-medium">{ev.title}</p>
+                        <div className="flex items-center gap-1.5">
+                          {ev.isOverdue && (
+                            <AlertCircle className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                          )}
+                          <p className="text-sm font-medium">{ev.title}</p>
+                        </div>
                         <p className="text-xs text-[var(--fg-muted)]">{ev.subtitle}</p>
                       </div>
                       {ev.amountCents !== undefined && (
