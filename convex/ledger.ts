@@ -225,6 +225,15 @@ export const updateAccount = mutation({
     sessionToken: v.optional(v.string()),
     accountId: v.id("accounts"),
     name: v.string(),
+    type: v.optional(
+      v.union(
+        v.literal("cash"),
+        v.literal("bank"),
+        v.literal("payroll"),
+        v.literal("ewallet"),
+        v.literal("credit_card")
+      )
+    ),
     balanceCents: v.number(),
     creditLimitCents: v.optional(v.number()),
     statementDay: v.optional(v.number()),

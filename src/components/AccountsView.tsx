@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   Briefcase,
   CreditCard,
   Landmark,
@@ -16,20 +17,27 @@ import { computeCardMetrics, formatPHP, parsePHPToCents } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
 import { PremiumSelect } from "./PremiumControls";
-import { SpringProgressBar } from "./MotionPrimitives";
+import { SpringProgressBar, SpringSheet } from "./MotionPrimitives";
 
 export function AccountsView() {
   const {
     state,
+    today,
     addAccount,
     updateAccount,
     payCreditCard,
+    logTransaction,
     archiveAccount,
     deleteAccount,
   } = useLedger();
   const [showAdd, setShowAdd] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [payCardTarget, setPayCardTarget] = useState<Account | null>(null);
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferFromId, setTransferFromId] = useState("");
+  const [transferToId, setTransferToId] = useState("");
+  const [transferAmountStr, setTransferAmountStr] = useState("");
+  const [transferNote, setTransferNote] = useState("");
 
   // Add account state
   const [name, setName] = useState("");
@@ -107,7 +115,7 @@ export function AccountsView() {
     };
 
     if (editingAccount) {
-      updateAccount(editingAccount.id, payload);
+      updateAccount(editingAccount.id, { ...payload, type });
     } else {
       addAccount({ ...payload, type });
     }
@@ -117,6 +125,30 @@ export function AccountsView() {
     setBalanceStr("");
     setLimitStr("");
     setShowAdd(false);
+  };
+
+  const handleTransfer = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fromId = transferFromId || wallets[0]?.id;
+    const toId =
+      transferToId || wallets.find((w) => w.id !== fromId)?.id || "";
+    const amountCents = parsePHPToCents(transferAmountStr);
+    if (!fromId || !toId || fromId === toId || amountCents <= 0) return;
+
+    const fromName = wallets.find((w) => w.id === fromId)?.name ?? "Wallet";
+    const toName = wallets.find((w) => w.id === toId)?.name ?? "Wallet";
+    logTransaction({
+      type: "transfer",
+      amountCents,
+      category: "Transfer",
+      accountId: fromId,
+      toAccountId: toId,
+      occurredOn: today,
+      note: transferNote.trim() || `${fromName} → ${toName}`,
+    });
+    setTransferAmountStr("");
+    setTransferNote("");
+    setShowTransfer(false);
   };
 
   const handlePayCard = (e: React.FormEvent) => {
@@ -154,17 +186,39 @@ export function AccountsView() {
             Track liquid cash alongside credit card limits, utilization, and due dates.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingAccount(null);
-            setShowAdd(true);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
-        >
-          <Plus className="h-4 w-4" />
-          Add Account
-        </button>
+        <div className="flex items-center gap-2">
+          {wallets.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                const defaultFrom =
+                  wallets.find((w) => w.type === "payroll")?.id ??
+                  wallets[0]?.id ??
+                  "";
+                const defaultTo =
+                  wallets.find((w) => w.id !== defaultFrom)?.id ?? "";
+                setTransferFromId(defaultFrom);
+                setTransferToId(defaultTo);
+                setShowTransfer(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-medium hover:bg-[var(--surface-muted)] transition-colors duration-150"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Transfer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingAccount(null);
+              setShowAdd(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2.5 text-xs font-medium hover:opacity-90 transition-opacity duration-150"
+          >
+            <Plus className="h-4 w-4" />
+            Add Account
+          </button>
+        </div>
       </div>
 
       {/* Wallets Section */}
@@ -554,6 +608,81 @@ export function AccountsView() {
           </div>
         </div>
       )}
+
+      {/* Wallet-to-Wallet Transfer Modal */}
+      <SpringSheet
+        open={showTransfer}
+        onClose={() => setShowTransfer(false)}
+        ariaLabel="Transfer Between Wallets"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Transfer Between Wallets</h2>
+            <button
+              type="button"
+              onClick={() => setShowTransfer(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleTransfer} className="space-y-3.5">
+            <div>
+              <label className="block text-xs text-[var(--fg-muted)] mb-1">From Wallet</label>
+              <PremiumSelect
+                value={transferFromId || wallets[0]?.id || ""}
+                onChange={setTransferFromId}
+                options={wallets.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                  sublabel: formatPHP(w.balanceCents),
+                }))}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--fg-muted)] mb-1">To Wallet</label>
+              <PremiumSelect
+                value={transferToId}
+                onChange={setTransferToId}
+                options={wallets
+                  .filter((w) => w.id !== (transferFromId || wallets[0]?.id))
+                  .map((w) => ({
+                    value: w.id,
+                    label: w.name,
+                    sublabel: formatPHP(w.balanceCents),
+                  }))}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--fg-muted)] mb-1">Amount (₱)</label>
+              <input
+                required
+                inputMode="decimal"
+                value={transferAmountStr}
+                onChange={(e) => setTransferAmountStr(e.target.value)}
+                placeholder="2000.00"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--fg-muted)] mb-1">Note (optional)</label>
+              <input
+                value={transferNote}
+                onChange={(e) => setTransferNote(e.target.value)}
+                placeholder="e.g. Move cash to GCash for bills"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium"
+            >
+              Transfer Funds
+            </button>
+          </form>
+        </div>
+      </SpringSheet>
     </div>
   );
 }

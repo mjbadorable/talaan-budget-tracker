@@ -300,6 +300,7 @@ interface LedgerContextValue {
     accountId: string,
     patch: {
       name: string;
+      type?: Account["type"];
       balanceCents: number;
       creditLimitCents?: number;
       statementDay?: number;
@@ -448,6 +449,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       accountId: string,
       patch: {
         name: string;
+        type?: Account["type"];
         balanceCents: number;
         creditLimitCents?: number;
         statementDay?: number;
@@ -1188,6 +1190,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       accountId: string,
       patch: {
         name: string;
+        type?: Account["type"];
         balanceCents: number;
         creditLimitCents?: number;
         statementDay?: number;

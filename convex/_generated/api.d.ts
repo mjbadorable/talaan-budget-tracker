@@ -9,6 +9,7 @@
  */
 
 import type * as crons from "../crons.js";
+import type * as http from "../http.js";
 import type * as ledger from "../ledger.js";
 import type * as mobile from "../mobile.js";
 import type * as reminders from "../reminders.js";
@@ -21,6 +22,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   crons: typeof crons;
+  http: typeof http;
   ledger: typeof ledger;
   mobile: typeof mobile;
   reminders: typeof reminders;

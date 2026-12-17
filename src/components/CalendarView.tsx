@@ -533,28 +533,39 @@ export function CalendarView() {
                     </div>
 
                     {ev.kind === "payday" && liquidDefaultId && ev.amountCents ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          logTransaction({
-                            type: "income",
-                            amountCents: ev.amountCents!,
-                            category: "Salary",
-                            accountId:
-                              state.payrollProfile?.defaultDepositAccountId ??
-                              state.accounts.find(
-                                (a) => !a.isArchived && a.type === "payroll"
-                              )?.id ??
-                              liquidDefaultId,
-                            occurredOn: ev.date,
-                            note: ev.title,
-                          })
-                        }
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-white py-1.5 text-xs font-medium hover:bg-emerald-500"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Log Payday Deposit
-                      </button>
+                      state.transactions.some(
+                        (t) =>
+                          t.type === "income" &&
+                          t.occurredOn === ev.date &&
+                          t.note === ev.title
+                      ) ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Deposited
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            logTransaction({
+                              type: "income",
+                              amountCents: ev.amountCents!,
+                              category: "Salary",
+                              accountId:
+                                state.payrollProfile?.defaultDepositAccountId ??
+                                state.accounts.find(
+                                  (a) => !a.isArchived && a.type === "payroll"
+                                )?.id ??
+                                liquidDefaultId,
+                              occurredOn: ev.date,
+                              note: ev.title,
+                            })
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-white py-1.5 text-xs font-medium hover:bg-emerald-500"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Log Payday Deposit
+                        </button>
+                      )
                     ) : ev.isPaid ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Paid

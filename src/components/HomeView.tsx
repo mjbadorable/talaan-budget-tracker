@@ -20,6 +20,7 @@ import {
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import { AnimatedPeso } from "./MotionPrimitives";
+import { PremiumSelect } from "./PremiumControls";
 
 interface HomeViewProps {
   onOpenQuickLog: () => void;
@@ -333,18 +334,18 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
               <span className="rounded-md bg-[var(--surface)] border border-[var(--border)] px-2 py-0.5 text-[11px]">
                 {parsedInline.category}
               </span>
-              <select
-                aria-label="Choose wallet"
-                value={resolvedQuickAccount.id}
-                onChange={(e) => setSelectedQuickAccountId(e.target.value)}
-                className="rounded-md bg-[var(--surface)] border border-[var(--border)] px-2 py-0.5 text-[11px] font-medium"
-              >
-                {activeAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+              <div className="min-w-[140px]">
+                <PremiumSelect
+                  ariaLabel="Choose wallet"
+                  value={resolvedQuickAccount.id}
+                  onChange={setSelectedQuickAccountId}
+                  options={activeAccounts.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sublabel: formatPHP(a.balanceCents),
+                  }))}
+                />
+              </div>
             </div>
             <span className="text-[11px] text-[var(--fg-muted)] truncate max-w-[160px]">
               {parsedInline.note}
