@@ -301,6 +301,7 @@ interface LedgerContextValue {
   ) => void;
   updateAccountBalance: (accountId: string, balanceCents: number) => void;
   archiveAccount: (accountId: string) => void;
+  deleteAccount: (accountId: string) => void;
   addLoan: (input: Omit<Loan, "id" | "status">) => void;
   updateLoan: (
     loanId: string,
@@ -466,6 +467,13 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       accounts: prev.accounts.map((a) =>
         a.id === accountId ? { ...a, isArchived: true } : a
       ),
+    }));
+  }, []);
+
+  const deleteAccount = useCallback((accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.filter((a) => a.id !== accountId),
     }));
   }, []);
 
@@ -899,6 +907,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       updateAccount,
       updateAccountBalance,
       archiveAccount,
+      deleteAccount,
       addLoan,
       updateLoan,
       deleteLoan,
@@ -925,6 +934,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       updateAccount,
       updateAccountBalance,
       archiveAccount,
+      deleteAccount,
       addLoan,
       updateLoan,
       deleteLoan,
@@ -958,6 +968,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const updateAccountMut = useMutation(api.ledger.updateAccount);
   const updateBalanceMut = useMutation(api.ledger.updateAccountBalance);
   const archiveAccountMut = useMutation(api.ledger.archiveAccount);
+  const deleteAccountMut = useMutation(api.ledger.deleteAccount);
   const addLoanMut = useMutation(api.ledger.addLoan);
   const updateLoanMut = useMutation(api.ledger.updateLoan);
   const deleteLoanMut = useMutation(api.ledger.deleteLoan);
@@ -1121,6 +1132,16 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [archiveAccountMut, sessionToken]
+  );
+
+  const deleteAccount = useCallback(
+    (accountId: string) => {
+      void deleteAccountMut({
+        sessionToken,
+        accountId: accountId as Id<"accounts">,
+      });
+    },
+    [deleteAccountMut, sessionToken]
   );
 
   const addLoan = useCallback(
@@ -1317,6 +1338,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       updateAccount,
       updateAccountBalance,
       archiveAccount,
+      deleteAccount,
       addLoan,
       updateLoan,
       deleteLoan,
@@ -1343,6 +1365,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       updateAccount,
       updateAccountBalance,
       archiveAccount,
+      deleteAccount,
       addLoan,
       updateLoan,
       deleteLoan,

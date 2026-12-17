@@ -225,6 +225,19 @@ export const archiveAccount = mutation({
   },
 });
 
+export const deleteAccount = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    accountId: v.id("accounts"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
+    const acc = await ctx.db.get(args.accountId);
+    if (!acc || acc.userId !== userId) throw new Error("Account not found.");
+    await ctx.db.delete(args.accountId);
+  },
+});
+
 export const addLoan = mutation({
   args: {
     sessionToken: v.optional(v.string()),

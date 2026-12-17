@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   Smartphone,
+  Trash2,
   Wallet,
   X,
 } from "lucide-react";
@@ -15,7 +16,14 @@ import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
 
 export function AccountsView() {
-  const { state, addAccount, updateAccount, payCreditCard, archiveAccount } = useLedger();
+  const {
+    state,
+    addAccount,
+    updateAccount,
+    payCreditCard,
+    archiveAccount,
+    deleteAccount,
+  } = useLedger();
   const [showAdd, setShowAdd] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [payCardTarget, setPayCardTarget] = useState<Account | null>(null);
@@ -187,7 +195,7 @@ export function AccountsView() {
                   <p className="text-xl font-semibold tabular-nums">
                     {formatPHP(acc.balanceCents)}
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => openEditAccount(acc)}
@@ -199,9 +207,18 @@ export function AccountsView() {
                     <button
                       type="button"
                       onClick={() => archiveAccount(acc.id)}
-                      className="text-[11px] text-[var(--fg-muted)] hover:text-rose-600"
+                      className="text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
                     >
                       Archive
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteAccount(acc.id)}
+                      aria-label={`Delete ${acc.name}`}
+                      className="inline-flex items-center gap-1 text-[11px] text-rose-600/80 dark:text-rose-400/80 hover:text-rose-600 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -301,9 +318,16 @@ export function AccountsView() {
                       <button
                         type="button"
                         onClick={() => archiveAccount(card.id)}
-                        className="text-xs text-[var(--fg-muted)] hover:text-rose-600"
+                        className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg)]"
                       >
                         Archive
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteAccount(card.id)}
+                        className="inline-flex items-center gap-1 text-xs text-rose-600/80 dark:text-rose-400/80 hover:text-rose-600 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
                       </button>
                     </div>
                     <button
