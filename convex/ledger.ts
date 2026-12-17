@@ -720,3 +720,48 @@ export const deleteBill = mutation({
     await ctx.db.delete(args.billId);
   },
 });
+
+export const clearAllUserData = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
+    const [accounts, loans, loanPayments, transactions, budgets, bills] =
+      await Promise.all([
+        ctx.db
+          .query("accounts")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("loans")
+          .withIndex("by_user_status", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("loanPayments")
+          .withIndex("by_user_paidDate", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("transactions")
+          .withIndex("by_user_date", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("budgets")
+          .withIndex("by_user_period", (q) => q.eq("userId", userId))
+          .collect(),
+        ctx.db
+          .query("bills")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .collect(),
+      ]);
+
+    for (const row of loanPayments) await ctx.db.delete(row._id);
+    for (const row of transactions) await ctx.db.delete(row._id);
+    for (const row of loans) await ctx.db.delete(row._id);
+    for (const row of bills) await ctx.db.delete(row._id);
+    for (const row of budgets) await ctx.db.delete(row._id);
+    for (const row of accounts) await ctx.db.delete(row._id);
+
+    return { cleared: true as const };
+  },
+});

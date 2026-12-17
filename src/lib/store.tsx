@@ -981,6 +981,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const deleteTxMut = useMutation(api.ledger.deleteTransaction);
   const upsertBudgetMut = useMutation(api.ledger.upsertBudgetCap);
   const updateSettingsMut = useMutation(api.ledger.updateSettings);
+  const clearAllMut = useMutation(api.ledger.clearAllUserData);
 
   const today = useSyncExternalStore(
     noopSubscribe,
@@ -1314,8 +1315,8 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetToEmpty = useCallback(() => {
-    // Cloud ledger does not bulk-wipe on click for safety
-  }, []);
+    void clearAllMut({ sessionToken });
+  }, [clearAllMut, sessionToken]);
 
   const loadSampleData = useCallback(() => {
     // Cloud ledger uses real user data

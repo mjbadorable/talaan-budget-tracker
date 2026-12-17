@@ -17,6 +17,7 @@ import {
   Sun,
   Monitor,
   Share,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -58,6 +59,7 @@ export function AppShell({
   } = useLedger();
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [dismissedIosHint, setDismissedIosHint] = useState(false);
 
@@ -485,28 +487,56 @@ export function AppShell({
               <p className="text-xs font-medium text-[var(--fg-muted)]">
                 Workspace Data ({cloudConfigured ? "Convex Cloud" : "Local Browser Storage"})
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetToEmpty();
-                    setShowSettings(false);
-                  }}
-                  className="rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 py-2 text-xs font-medium hover:bg-rose-500/10"
-                >
-                  Start Blank
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadSampleData();
-                    setShowSettings(false);
-                  }}
-                  className="rounded-xl border border-[var(--border)] py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
-                >
-                  Load Sample
-                </button>
-              </div>
+              {confirmClearAll ? (
+                <div className="rounded-xl border border-rose-500/50 bg-rose-500/10 p-3 space-y-2">
+                  <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    Delete all wallets, cards, loans, bills, budgets, and transactions?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAll(false)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1.5 text-xs font-medium"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetToEmpty();
+                        setConfirmClearAll(false);
+                        setShowSettings(false);
+                      }}
+                      className="rounded-lg bg-rose-600 text-white py-1.5 text-xs font-semibold hover:bg-rose-500"
+                    >
+                      Yes, Clear All
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(true)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 py-2 text-xs font-medium hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear All Data
+                  </button>
+                  {!cloudConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadSampleData();
+                        setShowSettings(false);
+                      }}
+                      className="rounded-xl border border-[var(--border)] py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                    >
+                      Load Sample
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
