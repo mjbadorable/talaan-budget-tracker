@@ -4,8 +4,10 @@ import {
   computeBillStatus,
   computeCardMetrics,
   computeLoanSummary,
+  computeNextStatementProjection,
   computePeriodReport,
   computeSafeToSpend,
+  computeSixMonthTrend,
   exportTransactionsCSV,
   formatPHP,
   generateCalendarICS,
@@ -345,5 +347,62 @@ describe("v2 recurring bills & subscriptions", () => {
     expect(result.upcomingObligationsCents).toBe(169900);
     expect(result.safeToSpendCents).toBe(830100);
     expect(result.upcomingBills).toHaveLength(1);
+  });
+});
+
+describe("Tier 2 & 3 helpers: CC statement projection and 6-month trend", () => {
+  it("projects next credit card statement by adding linked CC installments", () => {
+    const card: Account = {
+      id: "cc1",
+      name: "BDO Visa",
+      type: "credit_card",
+      balanceCents: 1000000,
+      creditLimitCents: 5000000,
+      isArchived: false,
+    };
+    const loans: Loan[] = [
+      {
+        id: "l1",
+        kind: "cc_installment",
+        title: "Laptop 0%",
+        counterparty: "PMC",
+        principalCents: 4800000,
+        monthlyAmountCents: 400000,
+        totalTerms: 12,
+        paidTerms: 3,
+        dueDay: 25,
+        startDate: "2026-09-25",
+        linkedCardId: "cc1",
+        status: "active",
+      },
+    ];
+    const proj = computeNextStatementProjection(card, loans);
+    expect(proj.linkedCount).toBe(1);
+    expect(proj.projectedStatementCents).toBe(1400000);
+  });
+
+  it("builds a 6-month income/expense/loan trend series", () => {
+    const txs: Transaction[] = [
+      {
+        id: "t1",
+        type: "income",
+        amountCents: 1500000,
+        category: "Salary",
+        accountId: "a1",
+        occurredOn: "2026-12-15",
+      },
+      {
+        id: "t2",
+        type: "loan_payment",
+        amountCents: 300000,
+        category: "Loans",
+        accountId: "a1",
+        occurredOn: "2026-11-20",
+      },
+    ];
+    const trend = computeSixMonthTrend(txs, "2026-12-17");
+    expect(trend).toHaveLength(6);
+    expect(trend[4]).toMatchObject({ monthKey: "2026-11", loanCents: 300000 });
+    expect(trend[5]).toMatchObject({ monthKey: "2026-12", incomeCents: 1500000 });
   });
 });

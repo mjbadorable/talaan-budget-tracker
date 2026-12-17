@@ -25,7 +25,7 @@ import { EXPENSE_CATEGORIES, LOAN_CATEGORIES } from "@/lib/types";
 import type { Loan, LoanKind } from "@/lib/types";
 import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
 import { DebtAdvisorPanel } from "./DebtAdvisorPanel";
-import { IOS_SPRING, SpringProgressBar } from "./MotionPrimitives";
+import { IOS_SPRING, SpringProgressBar, SpringSheet } from "./MotionPrimitives";
 
 export function LoansView() {
   const {
@@ -48,6 +48,11 @@ export function LoansView() {
   const [showAdd, setShowAdd] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [showAddBill, setShowAddBill] = useState(false);
+
+  // Confirm Loan Payment modal (wallet + optional reference #)
+  const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
+  const [payWalletId, setPayWalletId] = useState("");
+  const [payRefNote, setPayRefNote] = useState("");
 
   // Add Bill form state
   const [billTitle, setBillTitle] = useState("");
@@ -244,6 +249,27 @@ export function LoansView() {
     setPaidTerms("0");
     setNote("");
     setShowAdd(false);
+  };
+
+  const openPayModal = (loan: Loan) => {
+    const defaultWallet =
+      loan.defaultAccountId ?? liquidAccounts[0]?.id ?? activeAccounts[0]?.id ?? "";
+    setPayingLoan(loan);
+    setPayWalletId(defaultWallet);
+    setPayRefNote("");
+  };
+
+  const handleConfirmLoanPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payingLoan || !payWalletId) return;
+    markLoanPaid(
+      payingLoan.id,
+      payWalletId,
+      today,
+      payRefNote.trim() || undefined
+    );
+    setPayingLoan(null);
+    setPayRefNote("");
   };
 
   const handleAddBill = (e: React.FormEvent) => {
@@ -547,9 +573,7 @@ export function LoansView() {
                       <button
                         type="button"
                         disabled={!payAccountId}
-                        onClick={() =>
-                          payAccountId && markLoanPaid(loan.id, payAccountId)
-                        }
+                        onClick={() => openPayModal(loan)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-3.5 py-2 text-xs font-medium hover:opacity-90 transition-opacity duration-150 disabled:opacity-40"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
@@ -649,31 +673,44 @@ export function LoansView() {
                         loan,
                         today,
                         state.settings.reminderLeadDays
-                      ).map((slot) => (
-                        <div
-                          key={slot.termNumber}
-                          className={`rounded-xl border p-2.5 text-xs tabular-nums ${
-                            slot.status === "paid"
-                              ? "border-emerald-500/30 bg-emerald-500/5"
-                              : slot.status === "overdue"
-                                ? "border-rose-500/40 bg-rose-500/5"
-                                : "border-[var(--border)] bg-[var(--bg)]"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between font-medium">
-                            <span>#{slot.termNumber}</span>
-                            <span className="capitalize text-[10px] text-[var(--fg-muted)]">
-                              {slot.status.replace("_", " ")}
-                            </span>
+                      ).map((slot) => {
+                        const matchedPayment = payments.find(
+                          (p) => p.termNumber === slot.termNumber
+                        );
+                        return (
+                          <div
+                            key={slot.termNumber}
+                            className={`rounded-xl border p-2.5 text-xs tabular-nums ${
+                              slot.status === "paid"
+                                ? "border-emerald-500/30 bg-emerald-500/5"
+                                : slot.status === "overdue"
+                                  ? "border-rose-500/40 bg-rose-500/5"
+                                  : "border-[var(--border)] bg-[var(--bg)]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-medium">
+                              <span>#{slot.termNumber}</span>
+                              <span className="capitalize text-[10px] text-[var(--fg-muted)]">
+                                {slot.status.replace("_", " ")}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                              {slot.dueDate}
+                            </p>
+                            <p className="font-medium mt-0.5">
+                              {formatPHP(slot.amountCents)}
+                            </p>
+                            {matchedPayment?.note && (
+                              <p
+                                className="mt-1 truncate rounded bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--fg-muted)]"
+                                title={matchedPayment.note}
+                              >
+                                Ref: {matchedPayment.note}
+                              </p>
+                            )}
                           </div>
-                          <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                            {slot.dueDate}
-                          </p>
-                          <p className="font-medium mt-0.5">
-                            {formatPHP(slot.amountCents)}
-                          </p>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -982,6 +1019,73 @@ export function LoansView() {
           </div>
         </div>
       )}
+
+      {/* Confirm Loan Payment Sheet (Wallet + Optional Reference #) */}
+      <SpringSheet
+        open={Boolean(payingLoan)}
+        onClose={() => setPayingLoan(null)}
+        ariaLabel="Confirm Loan Payment"
+      >
+        {payingLoan && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold">
+                  {payingLoan.kind === "receivable"
+                    ? "Mark Payment Received"
+                    : "Mark Term Paid"}
+                </h2>
+                <p className="text-xs text-[var(--fg-muted)] mt-0.5 tabular-nums">
+                  {payingLoan.title} &middot; Term {payingLoan.paidTerms + 1} of{" "}
+                  {payingLoan.totalTerms} ({formatPHP(payingLoan.monthlyAmountCents)})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayingLoan(null)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmLoanPayment} className="space-y-3.5">
+              <div>
+                <label className="block text-xs text-[var(--fg-muted)] mb-1">
+                  {payingLoan.kind === "receivable" ? "Deposit To Wallet" : "Pay From Wallet"}
+                </label>
+                <PremiumSelect
+                  value={payWalletId}
+                  onChange={setPayWalletId}
+                  options={activeAccounts.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sublabel: formatPHP(a.balanceCents),
+                  }))}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--fg-muted)] mb-1">
+                  Payment Reference # / Note (optional)
+                </label>
+                <input
+                  value={payRefNote}
+                  onChange={(e) => setPayRefNote(e.target.value)}
+                  placeholder="e.g. GCash Ref #901283 · InstaPay"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!payWalletId}
+                className="w-full rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2.5 text-sm font-medium disabled:opacity-40"
+              >
+                Confirm {formatPHP(payingLoan.monthlyAmountCents)}
+              </button>
+            </form>
+          </div>
+        )}
+      </SpringSheet>
     </div>
   );
 }

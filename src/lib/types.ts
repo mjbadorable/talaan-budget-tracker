@@ -118,6 +118,7 @@ export interface CoachMemory {
   kind: "savings_goal" | "rule" | "note";
   title: string;
   targetCents?: number;
+  savedCents?: number;
   createdAt: string;
 }
 

@@ -148,6 +148,7 @@ export default defineSchema({
     ),
     title: v.string(),
     targetCents: v.optional(v.number()),
+    savedCents: v.optional(v.number()),
     createdAt: v.string(),
   }).index("by_user", ["userId"]),
 });

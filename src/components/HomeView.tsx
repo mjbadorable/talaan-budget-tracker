@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   ArrowUpRight,
+  Briefcase,
   CheckCircle2,
   Clock,
   AlertTriangle,
@@ -109,6 +110,24 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
         .reduce((sum, a) => sum + a.balanceCents, 0),
     [activeAccounts]
   );
+
+  const cutoffGameplan = useMemo(() => {
+    const profile = state.payrollProfile;
+    if (!profile || profile.payouts.length === 0) return null;
+    const todayDay = Number(today.slice(8, 10)) || 15;
+    const sorted = [...profile.payouts].sort((a, b) => a.payDay - b.payDay);
+    const activePayout =
+      sorted.find((p) => todayDay <= p.payDay) ?? sorted[sorted.length - 1];
+    const payrollAccount = activeAccounts.find((a) => a.type === "payroll");
+    const reserveCents = safe.upcomingObligationsCents;
+    const remainingAfterObligations = activePayout.amountCents - reserveCents;
+    return {
+      payout: activePayout,
+      payrollAccount,
+      reserveCents,
+      remainingAfterObligations,
+    };
+  }, [state.payrollProfile, today, activeAccounts, safe.upcomingObligationsCents]);
 
   const upNext = useMemo(() => {
     return state.loans
@@ -278,6 +297,67 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
           </button>
         </div>
       </section>
+
+      {/* 15th / 30th Cutoff Gameplan Card */}
+      {cutoffGameplan && (
+        <section className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/[0.07] via-[var(--surface)] to-[var(--surface)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2">
+              <span className="h-6 w-6 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Briefcase className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <h2 className="text-xs font-semibold tracking-tight">
+                  This Cutoff Gameplan &middot; {cutoffGameplan.payout.label}
+                </h2>
+                <p className="text-[11px] text-[var(--fg-muted)]">
+                  Payday Day {cutoffGameplan.payout.payDay} vs. loans &amp; bills due before {safe.nextPayday}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("loans")}
+              className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+            >
+              AI Coach &rarr;
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs tabular-nums">
+            <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
+              <span className="text-[var(--fg-muted)] block">Cutoff Payout</span>
+              <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                +{formatPHP(cutoffGameplan.payout.amountCents)}
+              </span>
+            </div>
+            <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
+              <span className="text-[var(--fg-muted)] block">
+                Reserve in {cutoffGameplan.payrollAccount?.name ?? "Payroll"}
+              </span>
+              <span className="text-sm font-semibold">
+                {formatPHP(cutoffGameplan.reserveCents)}
+              </span>
+            </div>
+            <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
+              <span className="text-[var(--fg-muted)] block">
+                {cutoffGameplan.remainingAfterObligations >= 0
+                  ? "Free After Obligations"
+                  : "Shortfall to Cover"}
+              </span>
+              <span
+                className={`text-sm font-semibold ${
+                  cutoffGameplan.remainingAfterObligations < 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {formatPHP(Math.abs(cutoffGameplan.remainingAfterObligations))}
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* High-Visibility Interactive Quick Log Command Card */}
       <section className="rounded-2xl border-2 border-[var(--border)] focus-within:border-emerald-500/70 focus-within:ring-4 focus-within:ring-emerald-500/10 bg-[var(--surface)] p-4 transition-all duration-150 shadow-xs space-y-3">

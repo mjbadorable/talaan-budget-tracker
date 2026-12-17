@@ -248,6 +248,91 @@ export function computeCardMetrics(account: Account): CardMetrics {
   };
 }
 
+export interface StatementProjection {
+  currentUsedCents: number;
+  linkedInstallmentsMonthlyCents: number;
+  projectedStatementCents: number;
+  linkedCount: number;
+}
+
+export function computeNextStatementProjection(
+  card: Account,
+  loans: Loan[]
+): StatementProjection {
+  const linked = loans.filter(
+    (l) =>
+      l.status === "active" &&
+      l.kind === "cc_installment" &&
+      l.linkedCardId === card.id
+  );
+  const linkedInstallmentsMonthlyCents = linked.reduce(
+    (sum, l) => sum + l.monthlyAmountCents,
+    0
+  );
+  const currentUsedCents = Math.max(0, card.balanceCents);
+  return {
+    currentUsedCents,
+    linkedInstallmentsMonthlyCents,
+    projectedStatementCents: currentUsedCents + linkedInstallmentsMonthlyCents,
+    linkedCount: linked.length,
+  };
+}
+
+export interface MonthlyTrendPoint {
+  monthKey: string;
+  label: string;
+  incomeCents: number;
+  expenseCents: number;
+  loanCents: number;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export function computeSixMonthTrend(
+  transactions: Transaction[],
+  anchorISO: string
+): MonthlyTrendPoint[] {
+  const { year, month } = parseISODate(anchorISO);
+  const points: MonthlyTrendPoint[] = [];
+
+  for (let offset = -5; offset <= 0; offset++) {
+    const totalMonths = year * 12 + (month - 1) + offset;
+    const y = Math.floor(totalMonths / 12);
+    const m = (totalMonths % 12) + 1;
+    const monthKey = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`;
+    let incomeCents = 0;
+    let expenseCents = 0;
+    let loanCents = 0;
+    for (const tx of transactions) {
+      if (!tx.occurredOn.startsWith(monthKey)) continue;
+      if (tx.type === "income") incomeCents += tx.amountCents;
+      else if (tx.type === "expense") expenseCents += tx.amountCents;
+      else if (tx.type === "loan_payment") loanCents += tx.amountCents;
+    }
+    points.push({
+      monthKey,
+      label: SHORT_MONTHS[m - 1] ?? monthKey,
+      incomeCents,
+      expenseCents,
+      loanCents,
+    });
+  }
+  return points;
+}
+
 export interface BillStatusSummary {
   dueDate: string;
   isPaidThisMonth: boolean;

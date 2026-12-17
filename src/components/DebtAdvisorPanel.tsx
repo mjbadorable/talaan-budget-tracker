@@ -23,6 +23,7 @@ import { extractTextFromPayrollFile, parsePayrollText } from "@/lib/payrollParse
 import { useLedger } from "@/lib/store";
 import type { CoachMemory, PayrollProfile } from "@/lib/types";
 import { PremiumSelect } from "./PremiumControls";
+import { SpringProgressBar } from "./MotionPrimitives";
 
 export function DebtAdvisorPanel() {
   const {
@@ -30,6 +31,7 @@ export function DebtAdvisorPanel() {
     today,
     savePayrollProfile,
     addCoachMemory,
+    contributeCoachGoal,
     deleteCoachMemory,
   } = useLedger();
 
@@ -65,6 +67,31 @@ export function DebtAdvisorPanel() {
   const [memKind, setMemKind] = useState<CoachMemory["kind"]>("savings_goal");
   const [memTitle, setMemTitle] = useState("");
   const [memTargetStr, setMemTargetStr] = useState("");
+
+  // Inline savings goal deposit state
+  const [depositingGoalId, setDepositingGoalId] = useState<string | null>(null);
+  const [depositAmountStr, setDepositAmountStr] = useState("");
+  const [depositFromAccountId, setDepositFromAccountId] = useState<string>("none");
+
+  const liquidAccounts = useMemo(
+    () =>
+      state.accounts.filter((a) => !a.isArchived && a.type !== "credit_card"),
+    [state.accounts]
+  );
+
+  const handleDepositToGoal = (e: React.FormEvent, goalId: string) => {
+    e.preventDefault();
+    const cents = parsePHPToCents(depositAmountStr);
+    if (cents <= 0) return;
+    contributeCoachGoal(
+      goalId,
+      cents,
+      depositFromAccountId === "none" ? undefined : depositFromAccountId
+    );
+    setDepositAmountStr("");
+    setDepositFromAccountId("none");
+    setDepositingGoalId(null);
+  };
 
   const monthlyIncomeCents = parsePHPToCents(salaryInput);
   const extraMonthlyCents = Math.max(0, Math.round(extraPesos * 100));
@@ -490,32 +517,110 @@ export function DebtAdvisorPanel() {
             No saved goals yet. Add a savings goal or spending rule above.
           </p>
         ) : (
-          <div className="space-y-2">
-            {state.coachMemories.map((mem) => (
-              <div
-                key={mem.id}
-                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Bookmark className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="font-medium truncate">{mem.title}</p>
-                    <p className="text-[10px] text-[var(--fg-muted)] capitalize">
-                      {mem.kind.replace("_", " ")}
-                      {mem.targetCents ? ` · Target ${formatPHP(mem.targetCents)}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => deleteCoachMemory(mem.id)}
-                  aria-label="Delete memory"
-                  className="p-1 text-[var(--fg-muted)] hover:text-rose-600"
+          <div className="space-y-2.5">
+            {state.coachMemories.map((mem) => {
+              const isGoal = mem.kind === "savings_goal";
+              const savedCents = mem.savedCents ?? 0;
+              const targetCents = mem.targetCents ?? 0;
+              const pct =
+                targetCents > 0
+                  ? Math.min(100, Math.round((savedCents / targetCents) * 100))
+                  : 0;
+              const isDepositing = depositingGoalId === mem.id;
+
+              return (
+                <div
+                  key={mem.id}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-3 space-y-2.5 text-xs"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Bookmark className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{mem.title}</p>
+                        <p className="text-[10px] text-[var(--fg-muted)] capitalize tabular-nums">
+                          {mem.kind.replace("_", " ")}
+                          {isGoal && targetCents > 0
+                            ? ` · ${formatPHP(savedCents)} / ${formatPHP(targetCents)} (${pct}%)`
+                            : isGoal && savedCents > 0
+                              ? ` · Saved ${formatPHP(savedCents)}`
+                              : targetCents > 0
+                                ? ` · Target ${formatPHP(targetCents)}`
+                                : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isGoal && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDepositingGoalId(isDepositing ? null : mem.id);
+                            setDepositAmountStr("");
+                          }}
+                          className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                        >
+                          {isDepositing ? "Cancel" : "+ Deposit"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => deleteCoachMemory(mem.id)}
+                        aria-label="Delete memory"
+                        className="p-1 text-[var(--fg-muted)] hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isGoal && targetCents > 0 && (
+                    <SpringProgressBar
+                      pct={pct}
+                      barClassName="bg-emerald-600 dark:bg-emerald-500"
+                      trackClassName="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]"
+                    />
+                  )}
+
+                  {isGoal && isDepositing && (
+                    <form
+                      onSubmit={(e) => handleDepositToGoal(e, mem.id)}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-[var(--border)]"
+                    >
+                      <input
+                        required
+                        inputMode="decimal"
+                        value={depositAmountStr}
+                        onChange={(e) => setDepositAmountStr(e.target.value)}
+                        placeholder="Deposit ₱ (e.g. 1500)"
+                        className="sm:col-span-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs tabular-nums"
+                      />
+                      <div className="sm:col-span-5">
+                        <PremiumSelect
+                          ariaLabel="Deduct from wallet"
+                          value={depositFromAccountId}
+                          onChange={setDepositFromAccountId}
+                          options={[
+                            { value: "none", label: "Track only (don't deduct wallet)" },
+                            ...liquidAccounts.map((a) => ({
+                              value: a.id,
+                              label: `Deduct from ${a.name}`,
+                              sublabel: formatPHP(a.balanceCents),
+                            })),
+                          ]}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="sm:col-span-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-1.5 text-xs font-semibold"
+                      >
+                        Add Deposit
+                      </button>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

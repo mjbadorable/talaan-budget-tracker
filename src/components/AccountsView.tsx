@@ -13,7 +13,12 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { computeCardMetrics, formatPHP, parsePHPToCents } from "@/lib/finance";
+import {
+  computeCardMetrics,
+  computeNextStatementProjection,
+  formatPHP,
+  parsePHPToCents,
+} from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
 import { PremiumSelect } from "./PremiumControls";
@@ -304,6 +309,7 @@ export function AccountsView() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {creditCards.map((card) => {
               const m = computeCardMetrics(card);
+              const proj = computeNextStatementProjection(card, state.loans);
               const barColor =
                 m.health === "danger"
                   ? "bg-rose-600"
@@ -362,6 +368,23 @@ export function AccountsView() {
                         <span className="font-semibold">{formatPHP(m.limitCents)}</span>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Next Statement Predictor */}
+                  <div className="rounded-xl bg-[var(--surface-muted)] px-3 py-2.5 flex items-center justify-between gap-2 text-xs tabular-nums">
+                    <div>
+                      <span className="text-[var(--fg-muted)] block">
+                        Projected Next Statement
+                      </span>
+                      <span className="text-[11px] text-[var(--fg-muted)]">
+                        {proj.linkedCount > 0
+                          ? `Includes +${formatPHP(proj.linkedInstallmentsMonthlyCents)} from ${proj.linkedCount} linked installment${proj.linkedCount > 1 ? "s" : ""}`
+                          : "No linked CC installments"}
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold">
+                      {formatPHP(proj.projectedStatementCents)}
+                    </span>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">

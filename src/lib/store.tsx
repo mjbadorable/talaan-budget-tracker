@@ -351,6 +351,11 @@ interface LedgerContextValue {
   upsertBudgetCap: (category: string, period: BudgetPeriod, limitCents: number) => void;
   savePayrollProfile: (profile: PayrollProfile) => void;
   addCoachMemory: (input: Omit<CoachMemory, "id" | "createdAt">) => void;
+  contributeCoachGoal: (
+    memoryId: string,
+    amountCents: number,
+    fromAccountId?: string
+  ) => void;
   deleteCoachMemory: (memoryId: string) => void;
   updateSettings: (patch: Partial<UserSettings>) => void;
   resetToEmpty: () => void;
@@ -986,6 +991,46 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const contributeCoachGoal = useCallback(
+    (memoryId: string, amountCents: number, fromAccountId?: string) => {
+      if (amountCents <= 0) return;
+      const effectiveDate = getManilaToday();
+      setState((prev) => {
+        const target = prev.coachMemories.find((m) => m.id === memoryId);
+        if (!target) return prev;
+        const coachMemories = prev.coachMemories.map((m) =>
+          m.id === memoryId
+            ? { ...m, savedCents: (m.savedCents ?? 0) + amountCents }
+            : m
+        );
+        if (!fromAccountId) {
+          return { ...prev, coachMemories };
+        }
+        const accounts = prev.accounts.map((acc) =>
+          acc.id === fromAccountId
+            ? { ...acc, balanceCents: acc.balanceCents - amountCents }
+            : acc
+        );
+        const newTx: Transaction = {
+          id: createId("tx"),
+          type: "expense",
+          amountCents,
+          category: "Personal",
+          accountId: fromAccountId,
+          occurredOn: effectiveDate,
+          note: `Savings deposit: ${target.title}`,
+        };
+        return {
+          ...prev,
+          accounts,
+          coachMemories,
+          transactions: [newTx, ...prev.transactions],
+        };
+      });
+    },
+    []
+  );
+
   const resetToEmpty = useCallback(() => {
     setState(() => createEmptyState());
   }, []);
@@ -1064,6 +1109,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       upsertBudgetCap,
       savePayrollProfile,
       addCoachMemory,
+      contributeCoachGoal,
       deleteCoachMemory,
       updateSettings,
       resetToEmpty,
@@ -1095,6 +1141,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       upsertBudgetCap,
       savePayrollProfile,
       addCoachMemory,
+      contributeCoachGoal,
       deleteCoachMemory,
       updateSettings,
       resetToEmpty,
@@ -1134,6 +1181,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const clearAllMut = useMutation(api.ledger.clearAllUserData);
   const savePayrollMut = useMutation(api.ledger.savePayrollProfile);
   const addMemoryMut = useMutation(api.ledger.addCoachMemory);
+  const contributeGoalMut = useMutation(api.ledger.contributeCoachGoal);
   const deleteMemoryMut = useMutation(api.ledger.deleteCoachMemory);
 
   const today = useSyncExternalStore(
@@ -1230,6 +1278,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
         kind: m.kind,
         title: m.title,
         targetCents: m.targetCents,
+        savedCents: m.savedCents,
         createdAt: m.createdAt,
       })),
       settings: snapshot.settings
@@ -1554,6 +1603,22 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
     [deleteMemoryMut, sessionToken]
   );
 
+  const contributeCoachGoal = useCallback(
+    (memoryId: string, amountCents: number, fromAccountId?: string) => {
+      if (amountCents <= 0) return;
+      void contributeGoalMut({
+        sessionToken,
+        memoryId: memoryId as Id<"coachMemories">,
+        amountCents,
+        fromAccountId: fromAccountId
+          ? (fromAccountId as Id<"accounts">)
+          : undefined,
+        occurredOn: getManilaToday(),
+      });
+    },
+    [contributeGoalMut, sessionToken]
+  );
+
   const resetToEmpty = useCallback(() => {
     void clearAllMut({ sessionToken });
   }, [clearAllMut, sessionToken]);
@@ -1595,6 +1660,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       upsertBudgetCap,
       savePayrollProfile,
       addCoachMemory,
+      contributeCoachGoal,
       deleteCoachMemory,
       updateSettings,
       resetToEmpty,
@@ -1626,6 +1692,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       upsertBudgetCap,
       savePayrollProfile,
       addCoachMemory,
+      contributeCoachGoal,
       deleteCoachMemory,
       updateSettings,
       resetToEmpty,

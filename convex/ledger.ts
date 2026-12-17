@@ -960,3 +960,39 @@ export const deleteCoachMemory = mutation({
     await ctx.db.delete(args.memoryId);
   },
 });
+
+export const contributeCoachGoal = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    memoryId: v.id("coachMemories"),
+    amountCents: v.number(),
+    fromAccountId: v.optional(v.id("accounts")),
+    occurredOn: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
+    const mem = await ctx.db.get(args.memoryId);
+    if (!mem || mem.userId !== userId) throw new Error("Goal not found.");
+    const nextSaved = (mem.savedCents ?? 0) + args.amountCents;
+    await ctx.db.patch(args.memoryId, { savedCents: nextSaved });
+
+    if (args.fromAccountId && args.amountCents > 0) {
+      const acc = await ctx.db.get(args.fromAccountId);
+      if (acc && acc.userId === userId) {
+        await ctx.db.patch(args.fromAccountId, {
+          balanceCents: acc.balanceCents - args.amountCents,
+        });
+        await ctx.db.insert("transactions", {
+          userId,
+          type: "expense",
+          amountCents: args.amountCents,
+          category: "Personal",
+          accountId: args.fromAccountId,
+          occurredOn: args.occurredOn,
+          note: `Savings deposit: ${mem.title}`,
+        });
+      }
+    }
+    return { savedCents: nextSaved };
+  },
+});
