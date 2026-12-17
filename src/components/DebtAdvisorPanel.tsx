@@ -22,6 +22,7 @@ import { formatPHP, parsePHPToCents } from "@/lib/finance";
 import { extractTextFromPayrollFile, parsePayrollText } from "@/lib/payrollParser";
 import { useLedger } from "@/lib/store";
 import type { CoachMemory, PayrollProfile } from "@/lib/types";
+import { PremiumSelect } from "./PremiumControls";
 
 export function DebtAdvisorPanel() {
   const {
@@ -449,16 +450,18 @@ export function DebtAdvisorPanel() {
           onSubmit={handleAddMemory}
           className="grid grid-cols-1 sm:grid-cols-12 gap-2"
         >
-          <select
-            value={memKind}
-            onChange={(e) => setMemKind(e.target.value as CoachMemory["kind"])}
-            aria-label="Memory type"
-            className="sm:col-span-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs font-medium"
-          >
-            <option value="savings_goal">Savings Goal</option>
-            <option value="rule">Money Rule</option>
-            <option value="note">Coach Note</option>
-          </select>
+          <div className="sm:col-span-3">
+            <PremiumSelect
+              value={memKind}
+              ariaLabel="Memory type"
+              onChange={(val) => setMemKind(val as CoachMemory["kind"])}
+              options={[
+                { value: "savings_goal", label: "Savings Goal" },
+                { value: "rule", label: "Money Rule" },
+                { value: "note", label: "Coach Note" },
+              ]}
+            />
+          </div>
           <input
             value={memTitle}
             onChange={(e) => setMemTitle(e.target.value)}
