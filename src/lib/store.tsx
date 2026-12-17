@@ -851,8 +851,15 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
 
   const importBackupJSON = useCallback(
     (raw: string): { ok: boolean; error?: string } => {
+      if (raw.length > 5_000_000) {
+        return { ok: false, error: "Backup file exceeds 5 MB limit." };
+      }
       try {
-        const parsed = JSON.parse(raw) as Partial<LedgerState>;
+        const parsed = JSON.parse(raw, (key, value) =>
+          key === "__proto__" || key === "constructor" || key === "prototype"
+            ? undefined
+            : value
+        ) as Partial<LedgerState>;
         if (
           !parsed ||
           typeof parsed !== "object" ||

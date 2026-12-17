@@ -66,6 +66,15 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (text.length > 200) {
+      return new Response(
+        JSON.stringify({ error: "Input exceeds 200 character limit" }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
     const result = await ctx.runMutation(
       internal.mobile.logQuickTextFromMobile,
       { text }

@@ -26,11 +26,12 @@ async function requireOwnerUserId(ctx: QueryCtx | MutationCtx): Promise<string> 
     throw new Error("Unauthorized: verified email is required.");
   }
   const allowedEmail = process.env.ALLOWED_USER_EMAIL?.trim().toLowerCase();
-  if (allowedEmail) {
-    const email = identity.email?.trim().toLowerCase();
-    if (!email || email !== allowedEmail) {
-      throw new Error("Forbidden: this Talaan ledger is private.");
-    }
+  if (!allowedEmail) {
+    throw new Error("Forbidden: ALLOWED_USER_EMAIL is not configured.");
+  }
+  const email = identity.email?.trim().toLowerCase();
+  if (!email || email !== allowedEmail) {
+    throw new Error("Forbidden: this Talaan ledger is private.");
   }
   return identity.tokenIdentifier;
 }

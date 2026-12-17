@@ -15,6 +15,7 @@ const cspHeader = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
