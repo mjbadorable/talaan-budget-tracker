@@ -7,7 +7,9 @@ import {
   Clock,
   AlertTriangle,
   Plus,
+  Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import {
   computeBillStatus,
@@ -26,6 +28,9 @@ interface HomeViewProps {
 export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
   const { state, today, markLoanPaid, logTransaction, deleteTransaction } = useLedger();
   const [inlineInput, setInlineInput] = useState("");
+  const [selectedQuickAccountId, setSelectedQuickAccountId] = useState<string>("");
+  const [quickToast, setQuickToast] = useState<string | null>(null);
+  const quickInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const activeAccounts = useMemo(
     () => state.accounts.filter((a) => !a.isArchived),
@@ -121,27 +126,51 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
     [state.transactions]
   );
 
+  const parsedInline = useMemo(() => {
+    if (!inlineInput.trim()) return null;
+    return parseQuickLog(inlineInput);
+  }, [inlineInput]);
+
+  const resolvedQuickAccount = useMemo(() => {
+    if (!activeAccounts.length) return null;
+    if (selectedQuickAccountId) {
+      const explicit = activeAccounts.find((a) => a.id === selectedQuickAccountId);
+      if (explicit) return explicit;
+    }
+    if (parsedInline?.accountHint) {
+      const hinted = activeAccounts.find((a) =>
+        a.name.toLowerCase().includes(parsedInline.accountHint!)
+      );
+      if (hinted) return hinted;
+    }
+    return activeAccounts[0];
+  }, [activeAccounts, selectedQuickAccountId, parsedInline]);
+
   const handleInlineSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inlineInput.trim() || activeAccounts.length === 0) return;
-    const parsed = parseQuickLog(inlineInput);
-    if (parsed.amountCents <= 0) return;
-    const matched =
-      (parsed.accountHint &&
-        activeAccounts.find((a) =>
-          a.name.toLowerCase().includes(parsed.accountHint!)
-        )) ||
-      activeAccounts[0];
+    if (!parsedInline || parsedInline.amountCents <= 0 || !resolvedQuickAccount) return;
 
     logTransaction({
-      type: parsed.type,
-      amountCents: parsed.amountCents,
-      category: parsed.category,
-      accountId: matched.id,
+      type: parsedInline.type,
+      amountCents: parsedInline.amountCents,
+      category: parsedInline.category,
+      accountId: resolvedQuickAccount.id,
       occurredOn: today,
-      note: parsed.note,
+      note: parsedInline.note,
     });
+
+    const sign = parsedInline.type === "income" ? "+" : "-";
+    setQuickToast(
+      `Logged ${sign}${formatPHP(parsedInline.amountCents)} (${parsedInline.category}) on ${resolvedQuickAccount.name}`
+    );
+    window.setTimeout(() => setQuickToast(null), 3000);
     setInlineInput("");
+    setSelectedQuickAccountId("");
+  };
+
+  const applyQuickPreset = (prefix: string) => {
+    setInlineInput(`${prefix} `);
+    quickInputRef.current?.focus();
   };
 
   const defaultLiquidAccountId =
@@ -244,26 +273,110 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
         </div>
       </section>
 
-      {/* Inline Natural-Language Quick Entry */}
-      <form
-        onSubmit={handleInlineSubmit}
-        className="flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 pl-4"
-      >
-        <input
-          type="text"
-          value={inlineInput}
-          onChange={(e) => setInlineInput(e.target.value)}
-          placeholder='Quick entry: "Coffee 180 GCash" or "Grab 240 BPI" — press Enter'
-          className="w-full bg-transparent text-sm focus:outline-none placeholder:text-[var(--fg-muted)]"
-        />
-        <button
-          type="submit"
-          disabled={!inlineInput.trim()}
-          className="shrink-0 rounded-xl bg-[var(--surface-muted)] px-3.5 py-2 text-xs font-medium text-[var(--fg)] disabled:opacity-40 hover:bg-[var(--border)] transition-colors duration-150"
-        >
-          Log
-        </button>
-      </form>
+      {/* High-Visibility Interactive Quick Log Command Card */}
+      <section className="rounded-2xl border-2 border-[var(--border)] focus-within:border-emerald-500/70 focus-within:ring-4 focus-within:ring-emerald-500/10 bg-[var(--surface)] p-4 transition-all duration-150 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-tight">
+            <span className="h-5 w-5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <Zap className="h-3.5 w-3.5" />
+            </span>
+            Quick Log
+            <span className="font-normal text-[var(--fg-muted)] hidden sm:inline">
+              &mdash; type item + amount + wallet
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenQuickLog}
+            className="text-[11px] font-medium text-[var(--fg-muted)] hover:text-[var(--fg)] transition-colors"
+          >
+            Full Form &rarr;
+          </button>
+        </div>
+
+        <form onSubmit={handleInlineSubmit} className="flex items-center gap-2">
+          <input
+            ref={quickInputRef}
+            type="text"
+            value={inlineInput}
+            onChange={(e) => setInlineInput(e.target.value)}
+            placeholder='Try "Coffee 180 GCash" or "Salary 25000 BPI"'
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm font-medium focus:outline-none placeholder:font-normal placeholder:text-[var(--fg-muted)]"
+          />
+          <button
+            type="submit"
+            disabled={!parsedInline || parsedInline.amountCents <= 0 || !resolvedQuickAccount}
+            className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 text-xs font-semibold disabled:opacity-35 disabled:hover:bg-emerald-600 transition-all duration-150 active:scale-95"
+          >
+            Log Now
+          </button>
+        </form>
+
+        {/* Live Parsed Preview OR 1-Tap Starter Chips */}
+        {parsedInline && parsedInline.amountCents > 0 && resolvedQuickAccount ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[var(--fg-muted)]">
+                <Sparkles className="h-3 w-3 text-emerald-500" />
+              </span>
+              <span
+                className={`font-semibold tabular-nums ${
+                  parsedInline.type === "income"
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : ""
+                }`}
+              >
+                {parsedInline.type === "income" ? "+" : "-"}
+                {formatPHP(parsedInline.amountCents)}
+              </span>
+              <span className="rounded-md bg-[var(--surface)] border border-[var(--border)] px-2 py-0.5 text-[11px]">
+                {parsedInline.category}
+              </span>
+              <select
+                aria-label="Choose wallet"
+                value={resolvedQuickAccount.id}
+                onChange={(e) => setSelectedQuickAccountId(e.target.value)}
+                className="rounded-md bg-[var(--surface)] border border-[var(--border)] px-2 py-0.5 text-[11px] font-medium"
+              >
+                {activeAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="text-[11px] text-[var(--fg-muted)] truncate max-w-[160px]">
+              {parsedInline.note}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { label: "Coffee", prefix: "Coffee" },
+              { label: "Food", prefix: "Lunch" },
+              { label: "Grab", prefix: "Grab" },
+              { label: "Groceries", prefix: "Groceries" },
+              { label: "+ Salary", prefix: "Salary" },
+            ].map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => applyQuickPreset(chip.prefix)}
+                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:text-[var(--fg)] hover:border-[var(--fg)]/40 transition-colors duration-150"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {quickToast && (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            {quickToast}
+          </div>
+        )}
+      </section>
 
       {/* Up Next Due Dates */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
