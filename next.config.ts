@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const cspHeader = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client",
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
   "img-src 'self' data: blob: https://*.googleusercontent.com",
   "font-src 'self' data:",

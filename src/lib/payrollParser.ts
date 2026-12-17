@@ -145,7 +145,7 @@ export async function extractTextFromPayrollFile(file: File): Promise<string> {
 
   if (lower.endsWith(".pdf") || file.type === "application/pdf") {
     const pdfjs = await import("pdfjs-dist");
-    // Use unpkg CDN worker matching installed pdfjs-dist version or disableWorker fallback
+    pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     const buffer = await file.arrayBuffer();
     const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(buffer),
