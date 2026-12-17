@@ -17,7 +17,23 @@ type MutationCtx = GenericMutationCtx<DataModel>;
 const query = queryGeneric as QueryBuilder<DataModel, "public">;
 const mutation = mutationGeneric as MutationBuilder<DataModel, "public">;
 
-async function requireOwnerUserId(ctx: QueryCtx | MutationCtx): Promise<string> {
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function generateRandomToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function requireGoogleOwnerIdentity(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
     throw new Error("Unauthorized: sign in with Google to access Talaan.");
@@ -33,13 +49,72 @@ async function requireOwnerUserId(ctx: QueryCtx | MutationCtx): Promise<string> 
   if (!email || email !== allowedEmail) {
     throw new Error("Forbidden: this Talaan ledger is private.");
   }
-  return identity.tokenIdentifier;
+  return { userId: identity.tokenIdentifier, email };
 }
 
-export const getLedgerSnapshot = query({
+async function requireOwnerUserId(
+  ctx: QueryCtx | MutationCtx,
+  sessionToken?: string
+): Promise<string> {
+  if (sessionToken && sessionToken.trim().length >= 32) {
+    const tokenHash = await sha256Hex(sessionToken.trim());
+    const session = await ctx.db
+      .query("sessions")
+      .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+      .unique();
+    if (!session || session.revokedAt !== undefined) {
+      throw new Error("Unauthorized: session expired or signed out.");
+    }
+    const allowedEmail = process.env.ALLOWED_USER_EMAIL?.trim().toLowerCase();
+    if (!allowedEmail || session.email.toLowerCase() !== allowedEmail) {
+      throw new Error("Forbidden: this Talaan ledger is private.");
+    }
+    return session.userId;
+  }
+  const { userId } = await requireGoogleOwnerIdentity(ctx);
+  return userId;
+}
+
+export const createPersistentSession = mutation({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireOwnerUserId(ctx);
+    const { userId, email } = await requireGoogleOwnerIdentity(ctx);
+    const rawToken = generateRandomToken();
+    const tokenHash = await sha256Hex(rawToken);
+    await ctx.db.insert("sessions", {
+      userId,
+      email,
+      tokenHash,
+      createdAt: Date.now(),
+    });
+    return { sessionToken: rawToken, email };
+  },
+});
+
+export const revokePersistentSession = mutation({
+  args: {
+    sessionToken: v.string(),
+  },
+  handler: async (ctx, args) => {
+    if (!args.sessionToken.trim()) return { revoked: false };
+    const tokenHash = await sha256Hex(args.sessionToken.trim());
+    const session = await ctx.db
+      .query("sessions")
+      .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+      .unique();
+    if (session && session.revokedAt === undefined) {
+      await ctx.db.patch(session._id, { revokedAt: Date.now() });
+    }
+    return { revoked: true };
+  },
+});
+
+export const getLedgerSnapshot = query({
+  args: {
+    sessionToken: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const [accounts, loans, loanPayments, transactions, budgets, bills, settings] =
       await Promise.all([
         ctx.db
@@ -78,6 +153,7 @@ export const getLedgerSnapshot = query({
 
 export const addAccount = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     name: v.string(),
     type: v.union(
       v.literal("cash"),
@@ -92,10 +168,11 @@ export const addAccount = mutation({
     utilizationWarnPct: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
     return ctx.db.insert("accounts", {
       userId,
-      ...args,
+      ...data,
       isArchived: false,
     });
   },
@@ -103,11 +180,12 @@ export const addAccount = mutation({
 
 export const updateAccountBalance = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     accountId: v.id("accounts"),
     balanceCents: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const acc = await ctx.db.get(args.accountId);
     if (!acc || acc.userId !== userId) throw new Error("Account not found.");
     await ctx.db.patch(args.accountId, { balanceCents: args.balanceCents });
@@ -116,6 +194,7 @@ export const updateAccountBalance = mutation({
 
 export const updateAccount = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     accountId: v.id("accounts"),
     name: v.string(),
     balanceCents: v.number(),
@@ -125,20 +204,21 @@ export const updateAccount = mutation({
     utilizationWarnPct: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
-    const acc = await ctx.db.get(args.accountId);
+    const { sessionToken, accountId, ...patch } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const acc = await ctx.db.get(accountId);
     if (!acc || acc.userId !== userId) throw new Error("Account not found.");
-    const { accountId, ...patch } = args;
     await ctx.db.patch(accountId, patch);
   },
 });
 
 export const archiveAccount = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     accountId: v.id("accounts"),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const acc = await ctx.db.get(args.accountId);
     if (!acc || acc.userId !== userId) throw new Error("Account not found.");
     await ctx.db.patch(args.accountId, { isArchived: true });
@@ -147,6 +227,7 @@ export const archiveAccount = mutation({
 
 export const addLoan = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     kind: v.union(
       v.literal("installment"),
       v.literal("cc_installment"),
@@ -165,11 +246,12 @@ export const addLoan = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
-    const status = args.paidTerms >= args.totalTerms ? "completed" : "active";
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const status = data.paidTerms >= data.totalTerms ? "completed" : "active";
     return ctx.db.insert("loans", {
       userId,
-      ...args,
+      ...data,
       status,
     });
   },
@@ -177,6 +259,7 @@ export const addLoan = mutation({
 
 export const updateLoan = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     loanId: v.id("loans"),
     title: v.string(),
     counterparty: v.string(),
@@ -190,10 +273,10 @@ export const updateLoan = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
-    const loan = await ctx.db.get(args.loanId);
+    const { sessionToken, loanId, ...patch } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const loan = await ctx.db.get(loanId);
     if (!loan || loan.userId !== userId) throw new Error("Loan not found.");
-    const { loanId, ...patch } = args;
     const status =
       patch.paidTerms >= patch.totalTerms ? "completed" : "active";
     await ctx.db.patch(loanId, {
@@ -206,10 +289,11 @@ export const updateLoan = mutation({
 
 export const deleteLoan = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     loanId: v.id("loans"),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const loan = await ctx.db.get(args.loanId);
     if (!loan || loan.userId !== userId) throw new Error("Loan not found.");
     const payments = await ctx.db
@@ -225,13 +309,14 @@ export const deleteLoan = mutation({
 
 export const markLoanPaid = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     loanId: v.id("loans"),
     accountId: v.id("accounts"),
     paidDate: v.string(),
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const loan = await ctx.db.get(args.loanId);
     if (!loan || loan.userId !== userId) {
       throw new Error("Loan not found.");
@@ -324,10 +409,11 @@ export const markLoanPaid = mutation({
 
 export const undoLoanPayment = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     paymentId: v.id("loanPayments"),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const payment = await ctx.db.get(args.paymentId);
     if (!payment || payment.userId !== userId) {
       throw new Error("Payment not found.");
@@ -379,6 +465,7 @@ export const undoLoanPayment = mutation({
 
 export const logTransaction = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     type: v.union(
       v.literal("expense"),
       v.literal("income"),
@@ -394,15 +481,16 @@ export const logTransaction = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
-    const account = await ctx.db.get(args.accountId);
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const account = await ctx.db.get(data.accountId);
     if (!account || account.userId !== userId) {
       throw new Error("Account not found.");
     }
 
     const txId = await ctx.db.insert("transactions", {
       userId,
-      ...args,
+      ...data,
     });
 
     if (args.type === "expense") {
@@ -442,10 +530,11 @@ export const logTransaction = mutation({
 
 export const deleteTransaction = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     txId: v.id("transactions"),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const tx = await ctx.db.get(args.txId);
     if (!tx || tx.userId !== userId) throw new Error("Transaction not found.");
     const account = await ctx.db.get(tx.accountId);
@@ -469,12 +558,13 @@ export const deleteTransaction = mutation({
 
 export const upsertBudgetCap = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     category: v.string(),
     period: v.union(v.literal("weekly"), v.literal("monthly")),
     limitCents: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const existingList = await ctx.db
       .query("budgets")
       .withIndex("by_user_period", (q) =>
@@ -501,27 +591,30 @@ export const upsertBudgetCap = mutation({
 
 export const updateSettings = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     payCycle: v.union(v.literal("monthly"), v.literal("semi_monthly")),
     payDays: v.array(v.number()),
     reminderLeadDays: v.number(),
     theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
     const existing = await ctx.db
       .query("userSettings")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
     if (existing) {
-      await ctx.db.patch(existing._id, args);
+      await ctx.db.patch(existing._id, data);
     } else {
-      await ctx.db.insert("userSettings", { userId, ...args });
+      await ctx.db.insert("userSettings", { userId, ...data });
     }
   },
 });
 
 export const addBill = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     title: v.string(),
     category: v.string(),
     amountCents: v.number(),
@@ -530,10 +623,11 @@ export const addBill = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
     return ctx.db.insert("bills", {
       userId,
-      ...args,
+      ...data,
       isActive: true,
     });
   },
@@ -541,6 +635,7 @@ export const addBill = mutation({
 
 export const updateBill = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     billId: v.id("bills"),
     title: v.string(),
     category: v.string(),
@@ -550,22 +645,23 @@ export const updateBill = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
-    const bill = await ctx.db.get(args.billId);
+    const { sessionToken, billId, ...patch } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const bill = await ctx.db.get(billId);
     if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
-    const { billId, ...patch } = args;
     await ctx.db.patch(billId, patch);
   },
 });
 
 export const markBillPaid = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     billId: v.id("bills"),
     accountId: v.id("accounts"),
     paidDate: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const bill = await ctx.db.get(args.billId);
     if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
     const monthKey = args.paidDate.slice(0, 7);
@@ -601,10 +697,11 @@ export const markBillPaid = mutation({
 
 export const deleteBill = mutation({
   args: {
+    sessionToken: v.optional(v.string()),
     billId: v.id("bills"),
   },
   handler: async (ctx, args) => {
-    const userId = await requireOwnerUserId(ctx);
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
     const bill = await ctx.db.get(args.billId);
     if (!bill || bill.userId !== userId) throw new Error("Bill not found.");
     await ctx.db.delete(args.billId);

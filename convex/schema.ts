@@ -105,4 +105,12 @@ export default defineSchema({
     reminderLeadDays: v.number(),
     theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
   }).index("by_user", ["userId"]),
+
+  sessions: defineTable({
+    userId: v.string(),
+    email: v.string(),
+    tokenHash: v.string(),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  }).index("by_tokenHash", ["tokenHash"]),
 });

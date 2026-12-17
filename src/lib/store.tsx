@@ -951,7 +951,9 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
 }
 
 function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
-  const snapshot = useQuery(api.ledger.getLedgerSnapshot);
+  const auth = useAuthSession();
+  const sessionToken = auth.sessionToken ?? undefined;
+  const snapshot = useQuery(api.ledger.getLedgerSnapshot, { sessionToken });
   const addAccountMut = useMutation(api.ledger.addAccount);
   const updateAccountMut = useMutation(api.ledger.updateAccount);
   const updateBalanceMut = useMutation(api.ledger.updateAccountBalance);
@@ -1074,9 +1076,9 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
 
   const addAccount = useCallback(
     (input: Omit<Account, "id" | "isArchived">) => {
-      void addAccountMut(input);
+      void addAccountMut({ sessionToken, ...input });
     },
-    [addAccountMut]
+    [addAccountMut, sessionToken]
   );
 
   const updateAccount = useCallback(
@@ -1092,33 +1094,39 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       }
     ) => {
       void updateAccountMut({
+        sessionToken,
         accountId: accountId as Id<"accounts">,
         ...patch,
       });
     },
-    [updateAccountMut]
+    [updateAccountMut, sessionToken]
   );
 
   const updateAccountBalance = useCallback(
     (accountId: string, balanceCents: number) => {
       void updateBalanceMut({
+        sessionToken,
         accountId: accountId as Id<"accounts">,
         balanceCents,
       });
     },
-    [updateBalanceMut]
+    [updateBalanceMut, sessionToken]
   );
 
   const archiveAccount = useCallback(
     (accountId: string) => {
-      void archiveAccountMut({ accountId: accountId as Id<"accounts"> });
+      void archiveAccountMut({
+        sessionToken,
+        accountId: accountId as Id<"accounts">,
+      });
     },
-    [archiveAccountMut]
+    [archiveAccountMut, sessionToken]
   );
 
   const addLoan = useCallback(
     (input: Omit<Loan, "id" | "status">) => {
       void addLoanMut({
+        sessionToken,
         ...input,
         defaultAccountId: input.defaultAccountId
           ? (input.defaultAccountId as Id<"accounts">)
@@ -1128,7 +1136,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
           : undefined,
       });
     },
-    [addLoanMut]
+    [addLoanMut, sessionToken]
   );
 
   const updateLoan = useCallback(
@@ -1148,6 +1156,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       }
     ) => {
       void updateLoanMut({
+        sessionToken,
         loanId: loanId as Id<"loans">,
         ...patch,
         defaultAccountId: patch.defaultAccountId
@@ -1158,68 +1167,75 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
           : undefined,
       });
     },
-    [updateLoanMut]
+    [updateLoanMut, sessionToken]
   );
 
   const addBill = useCallback(
     (input: Omit<RecurringBill, "id" | "isActive" | "lastPaidMonth">) => {
       void addBillMut({
+        sessionToken,
         ...input,
         defaultAccountId: input.defaultAccountId
           ? (input.defaultAccountId as Id<"accounts">)
           : undefined,
       });
     },
-    [addBillMut]
+    [addBillMut, sessionToken]
   );
 
   const markBillPaid = useCallback(
     (billId: string, accountId: string, paidDate?: string) => {
       void markBillPaidMut({
+        sessionToken,
         billId: billId as Id<"bills">,
         accountId: accountId as Id<"accounts">,
         paidDate: paidDate ?? getManilaToday(),
       });
     },
-    [markBillPaidMut]
+    [markBillPaidMut, sessionToken]
   );
 
   const deleteBill = useCallback(
     (billId: string) => {
-      void deleteBillMut({ billId: billId as Id<"bills"> });
+      void deleteBillMut({ sessionToken, billId: billId as Id<"bills"> });
     },
-    [deleteBillMut]
+    [deleteBillMut, sessionToken]
   );
 
   const deleteLoan = useCallback(
     (loanId: string) => {
-      void deleteLoanMut({ loanId: loanId as Id<"loans"> });
+      void deleteLoanMut({ sessionToken, loanId: loanId as Id<"loans"> });
     },
-    [deleteLoanMut]
+    [deleteLoanMut, sessionToken]
   );
 
   const markLoanPaid = useCallback(
     (loanId: string, accountId: string, paidDate?: string, note?: string) => {
       void markLoanPaidMut({
+        sessionToken,
         loanId: loanId as Id<"loans">,
         accountId: accountId as Id<"accounts">,
         paidDate: paidDate ?? getManilaToday(),
         note,
       });
     },
-    [markLoanPaidMut]
+    [markLoanPaidMut, sessionToken]
   );
 
   const undoLoanPayment = useCallback(
     (paymentId: string) => {
-      void undoLoanPaymentMut({ paymentId: paymentId as Id<"loanPayments"> });
+      void undoLoanPaymentMut({
+        sessionToken,
+        paymentId: paymentId as Id<"loanPayments">,
+      });
     },
-    [undoLoanPaymentMut]
+    [undoLoanPaymentMut, sessionToken]
   );
 
   const logTransaction = useCallback(
     (input: Omit<Transaction, "id">) => {
       void logTxMut({
+        sessionToken,
         type: input.type,
         amountCents: input.amountCents,
         category: input.category,
@@ -1231,14 +1247,14 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
         note: input.note,
       });
     },
-    [logTxMut]
+    [logTxMut, sessionToken]
   );
 
   const deleteTransaction = useCallback(
     (txId: string) => {
-      void deleteTxMut({ txId: txId as Id<"transactions"> });
+      void deleteTxMut({ sessionToken, txId: txId as Id<"transactions"> });
     },
-    [deleteTxMut]
+    [deleteTxMut, sessionToken]
   );
 
   const payCreditCard = useCallback(
@@ -1249,6 +1265,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       paidDate?: string
     ) => {
       void logTxMut({
+        sessionToken,
         type: "cc_payment",
         amountCents,
         category: "Bills & Utilities",
@@ -1258,21 +1275,21 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
         note: "Credit card payment",
       });
     },
-    [logTxMut]
+    [logTxMut, sessionToken]
   );
 
   const upsertBudgetCap = useCallback(
     (category: string, period: BudgetPeriod, limitCents: number) => {
-      void upsertBudgetMut({ category, period, limitCents });
+      void upsertBudgetMut({ sessionToken, category, period, limitCents });
     },
-    [upsertBudgetMut]
+    [upsertBudgetMut, sessionToken]
   );
 
   const updateSettings = useCallback(
     (patch: Partial<UserSettings>) => {
-      void updateSettingsMut({ ...state.settings, ...patch });
+      void updateSettingsMut({ sessionToken, ...state.settings, ...patch });
     },
-    [updateSettingsMut, state.settings]
+    [updateSettingsMut, state.settings, sessionToken]
   );
 
   const resetToEmpty = useCallback(() => {

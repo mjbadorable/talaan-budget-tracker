@@ -5,24 +5,32 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
-import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { api } from "../../convex/_generated/api";
 import { LandingPage } from "./LandingPage";
 
-const TOKEN_STORAGE_KEY = "talaan_google_id_token";
+const PERSISTENT_SESSION_KEY = "talaan_persistent_session_v1";
 
 interface GoogleJwtPayload {
   email?: string;
   name?: string;
   picture?: string;
-  exp?: number;
+}
+
+interface StoredSession {
+  sessionToken: string;
+  email: string | null;
+  name: string | null;
+  picture: string | null;
 }
 
 export interface AuthSession {
   mode: "cloud" | "local";
+  sessionToken: string | null;
   email: string | null;
   name: string | null;
   picture: string | null;
@@ -31,6 +39,7 @@ export interface AuthSession {
 
 const AuthContext = createContext<AuthSession>({
   mode: "local",
+  sessionToken: null,
   email: null,
   name: null,
   picture: null,
@@ -53,65 +62,58 @@ function decodeJwtPayload(token: string): GoogleJwtPayload | null {
   }
 }
 
-function isTokenValid(token: string | null): boolean {
-  if (!token) return false;
-  const payload = decodeJwtPayload(token);
-  if (!payload || typeof payload.exp !== "number") return false;
-  return payload.exp * 1000 > Date.now() + 30_000;
-}
+const sessionListeners = new Set<() => void>();
+let cachedSession: StoredSession | null | undefined;
 
-const tokenListeners = new Set<() => void>();
-let cachedToken: string | null | undefined;
-
-function getStoredToken(): string | null {
+function getStoredSession(): StoredSession | null {
   if (typeof window === "undefined") return null;
-  if (cachedToken !== undefined) {
-    if (cachedToken && !isTokenValid(cachedToken)) {
-      cachedToken = null;
-      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-    return cachedToken;
-  }
+  if (cachedSession !== undefined) return cachedSession;
   try {
-    const raw = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
-    if (raw && isTokenValid(raw)) {
-      cachedToken = raw;
-      return raw;
-    }
+    const raw = window.localStorage.getItem(PERSISTENT_SESSION_KEY);
     if (raw) {
-      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      const parsed = JSON.parse(raw) as Partial<StoredSession>;
+      if (parsed && typeof parsed.sessionToken === "string" && parsed.sessionToken.length >= 32) {
+        cachedSession = {
+          sessionToken: parsed.sessionToken,
+          email: typeof parsed.email === "string" ? parsed.email : null,
+          name: typeof parsed.name === "string" ? parsed.name : null,
+          picture: typeof parsed.picture === "string" ? parsed.picture : null,
+        };
+        return cachedSession;
+      }
+      window.localStorage.removeItem(PERSISTENT_SESSION_KEY);
     }
   } catch {
-    // Ignore storage access errors
+    // Ignore storage read errors
   }
-  cachedToken = null;
+  cachedSession = null;
   return null;
 }
 
-function setStoredToken(token: string | null): void {
-  cachedToken = token;
+function setStoredSession(session: StoredSession | null): void {
+  cachedSession = session;
   if (typeof window !== "undefined") {
     try {
-      if (token) {
-        window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      if (session) {
+        window.localStorage.setItem(PERSISTENT_SESSION_KEY, JSON.stringify(session));
       } else {
-        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        window.localStorage.removeItem(PERSISTENT_SESSION_KEY);
       }
     } catch {
-      // Ignore storage errors
+      // Ignore storage write errors
     }
   }
-  tokenListeners.forEach((fn) => fn());
+  sessionListeners.forEach((fn) => fn());
 }
 
-function subscribeToken(listener: () => void): () => void {
-  tokenListeners.add(listener);
+function subscribeSession(listener: () => void): () => void {
+  sessionListeners.add(listener);
   return () => {
-    tokenListeners.delete(listener);
+    sessionListeners.delete(listener);
   };
 }
 
-function getServerToken(): string | null {
+function getServerSession(): StoredSession | null {
   return null;
 }
 
@@ -155,10 +157,55 @@ declare global {
 
 function GoogleSignInScreen({
   clientId,
+  convexUrl,
 }: {
   clientId: string;
+  convexUrl: string;
 }) {
   const buttonRef = useRef<HTMLDivElement | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setErrorMsg(null);
+      const payload = decodeJwtPayload(credential);
+      if (!convexUrl) {
+        // Local-only fallback session if no Convex URL is configured
+        const fallbackToken = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`.padEnd(40, "0");
+        setStoredSession({
+          sessionToken: fallbackToken,
+          email: payload?.email ?? null,
+          name: payload?.name ?? null,
+          picture: payload?.picture ?? null,
+        });
+        return;
+      }
+
+      setSigningIn(true);
+      try {
+        const client = getConvexClient(convexUrl);
+        client.setAuth(async () => credential);
+        const result = await client.mutation(api.ledger.createPersistentSession, {});
+        client.clearAuth();
+        setStoredSession({
+          sessionToken: result.sessionToken,
+          email: result.email ?? payload?.email ?? null,
+          name: payload?.name ?? null,
+          picture: payload?.picture ?? null,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message.toLowerCase().includes("forbidden")
+            ? "Access restricted: this Google account is not allowlisted for this Talaan ledger."
+            : "Sign-in failed. Please try again.";
+        setErrorMsg(msg);
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    [convexUrl]
+  );
 
   useEffect(() => {
     if (!clientId) return;
@@ -170,7 +217,7 @@ function GoogleSignInScreen({
         client_id: clientId,
         callback: (res) => {
           if (res.credential) {
-            setStoredToken(res.credential);
+            void handleGoogleCredential(res.credential);
           }
         },
       });
@@ -206,30 +253,24 @@ function GoogleSignInScreen({
     script.addEventListener("load", initButton);
     document.head.appendChild(script);
     return () => script.removeEventListener("load", initButton);
-  }, [clientId]);
+  }, [clientId, handleGoogleCredential]);
 
-  return <LandingPage clientId={clientId} googleButtonRef={buttonRef} />;
-}
-
-function useGoogleConvexAuth() {
-  const token = useSyncExternalStore(
-    subscribeToken,
-    getStoredToken,
-    getServerToken
-  );
-
-  const fetchAccessToken = useCallback(async () => {
-    const current = getStoredToken();
-    return current ?? null;
-  }, []);
-
-  return useMemo(
-    () => ({
-      isLoading: false,
-      isAuthenticated: Boolean(token),
-      fetchAccessToken,
-    }),
-    [token, fetchAccessToken]
+  return (
+    <div className="relative">
+      {signingIn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs">
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-xs font-medium shadow-lg">
+            Signing you in &amp; activating persistent session...
+          </div>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm rounded-xl border border-rose-500/40 bg-[var(--surface)] px-4 py-2.5 text-xs text-rose-600 dark:text-rose-400 shadow-lg">
+          {errorMsg}
+        </div>
+      )}
+      <LandingPage clientId={clientId} googleButtonRef={buttonRef} />
+    </div>
   );
 }
 
@@ -253,12 +294,12 @@ class CloudSessionErrorBoundary extends React.Component<
         <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--fg)] px-4">
           <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4 shadow-xs">
             <h1 className="text-base font-semibold tracking-tight">
-              {isForbidden ? "Private Ledger Access Restricted" : "Session Expired"}
+              {isForbidden ? "Private Ledger Access Restricted" : "Session Revoked"}
             </h1>
             <p className="text-xs text-[var(--fg-muted)] leading-relaxed">
               {isForbidden
                 ? "This Google account is not allowlisted for this Talaan ledger. Sign out and choose your authorized Google account."
-                : "Your Google session expired or could not reach Convex Cloud. Sign in again to continue."}
+                : "Your session was signed out or could not reach Convex Cloud. Sign in again to continue."}
             </p>
             <button
               type="button"
@@ -281,33 +322,42 @@ class CloudSessionErrorBoundary extends React.Component<
 export function CloudAuthGate({ children }: { children: React.ReactNode }) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim() ?? "";
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
-  const token = useSyncExternalStore(
-    subscribeToken,
-    getStoredToken,
-    getServerToken
+  const session = useSyncExternalStore(
+    subscribeSession,
+    getStoredSession,
+    getServerSession
   );
 
   const signOut = useCallback(() => {
     window.google?.accounts?.id?.disableAutoSelect?.();
-    setStoredToken(null);
-  }, []);
+    const current = getStoredSession();
+    if (convexUrl && current?.sessionToken) {
+      const client = getConvexClient(convexUrl);
+      void client
+        .mutation(api.ledger.revokePersistentSession, {
+          sessionToken: current.sessionToken,
+        })
+        .catch(() => {});
+    }
+    setStoredSession(null);
+  }, [convexUrl]);
 
-  const payload = useMemo(() => (token ? decodeJwtPayload(token) : null), [token]);
-
-  // Always show the Landing & Google Sign-In screen first by default
-  if (!token) {
-    return <GoogleSignInScreen clientId={googleClientId} />;
+  // Always show the Landing & Google Sign-In screen until signed in once
+  if (!session) {
+    return (
+      <GoogleSignInScreen clientId={googleClientId} convexUrl={convexUrl} />
+    );
   }
 
-  // If signed in with Google but NEXT_PUBLIC_CONVEX_URL is not configured, run in Local Mode
   if (!convexUrl) {
     return (
       <AuthContext.Provider
         value={{
           mode: "local",
-          email: payload?.email ?? null,
-          name: payload?.name ?? null,
-          picture: payload?.picture ?? null,
+          sessionToken: session.sessionToken,
+          email: session.email,
+          name: session.name,
+          picture: session.picture,
           signOut,
         }}
       >
@@ -322,16 +372,15 @@ export function CloudAuthGate({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         mode: "cloud",
-        email: payload?.email ?? null,
-        name: payload?.name ?? null,
-        picture: payload?.picture ?? null,
+        sessionToken: session.sessionToken,
+        email: session.email,
+        name: session.name,
+        picture: session.picture,
         signOut,
       }}
     >
       <CloudSessionErrorBoundary onSignOut={signOut}>
-        <ConvexProviderWithAuth client={client} useAuth={useGoogleConvexAuth}>
-          {children}
-        </ConvexProviderWithAuth>
+        <ConvexProvider client={client}>{children}</ConvexProvider>
       </CloudSessionErrorBoundary>
     </AuthContext.Provider>
   );
