@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { useLedger } from "@/lib/store";
 import { EXPENSE_CATEGORIES } from "@/lib/types";
 import type { Loan, LoanKind } from "@/lib/types";
 import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
+import { DebtAdvisorPanel } from "./DebtAdvisorPanel";
 
 export function LoansView() {
   const {
@@ -37,7 +39,9 @@ export function LoansView() {
     deleteBill,
   } = useLedger();
 
-  const [tab, setTab] = useState<"my_loans" | "bills" | "receivable" | "completed">("my_loans");
+  const [tab, setTab] = useState<
+    "my_loans" | "bills" | "advisor" | "receivable" | "completed"
+  >("my_loans");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
@@ -272,6 +276,7 @@ export function LoansView() {
           [
             ["my_loans", "My Loans"],
             ["bills", "Bills & Subs"],
+            ["advisor", "AI Supervisor"],
             ["receivable", "Owed to Me"],
             ["completed", "Completed"],
           ] as const
@@ -280,19 +285,24 @@ export function LoansView() {
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
+            className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
               tab === key
                 ? "bg-[var(--surface)] text-[var(--fg)] shadow-xs"
                 : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
             }`}
           >
+            {key === "advisor" && (
+              <Sparkles className="h-3 w-3 text-emerald-500" />
+            )}
             {label}
           </button>
         ))}
       </div>
 
-      {/* Bills & Subscriptions Tab */}
-      {tab === "bills" ? (
+      {/* AI Financial Supervisor Tab */}
+      {tab === "advisor" ? (
+        <DebtAdvisorPanel />
+      ) : tab === "bills" ? (
         state.bills.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
             No recurring bills or subscriptions yet. Click <strong>+ Add Bill</strong> to track rent, Wi-Fi, or subscriptions.
