@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  Briefcase,
   CreditCard,
   Landmark,
   Pencil,
@@ -131,6 +132,8 @@ export function AccountsView() {
 
   const iconForType = (t: AccountType) => {
     switch (t) {
+      case "payroll":
+        return <Briefcase className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />;
       case "bank":
         return <Landmark className="h-4 w-4 text-[var(--fg-muted)]" />;
       case "ewallet":
@@ -376,11 +379,12 @@ export function AccountsView() {
             </div>
 
             <form onSubmit={handleAddAccount} className="space-y-3.5">
-              <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--surface-muted)] p-1 text-[11px] font-medium">
+              <div className="grid grid-cols-5 gap-1 rounded-xl bg-[var(--surface-muted)] p-1 text-[11px] font-medium">
                 {(
                   [
-                    ["ewallet", "E-Wallet"],
+                    ["payroll", "Payroll"],
                     ["bank", "Bank"],
+                    ["ewallet", "E-Wallet"],
                     ["cash", "Cash"],
                     ["credit_card", "Card"],
                   ] as const
@@ -409,7 +413,9 @@ export function AccountsView() {
                   placeholder={
                     type === "credit_card"
                       ? "e.g. BPI Blue Mastercard"
-                      : "e.g. GCash, Maya, BPI Savings"
+                      : type === "payroll"
+                        ? "e.g. UnionBank Payroll, BPI Payroll"
+                        : "e.g. GCash, Maya, BPI Savings"
                   }
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
                 />

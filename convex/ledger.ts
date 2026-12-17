@@ -185,6 +185,7 @@ export const addAccount = mutation({
     type: v.union(
       v.literal("cash"),
       v.literal("bank"),
+      v.literal("payroll"),
       v.literal("ewallet"),
       v.literal("credit_card")
     ),

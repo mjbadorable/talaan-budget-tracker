@@ -542,6 +542,9 @@ export function CalendarView() {
                             category: "Salary",
                             accountId:
                               state.payrollProfile?.defaultDepositAccountId ??
+                              state.accounts.find(
+                                (a) => !a.isArchived && a.type === "payroll"
+                              )?.id ??
                               liquidDefaultId,
                             occurredOn: ev.date,
                             note: ev.title,

@@ -1,4 +1,4 @@
-export type AccountType = "cash" | "bank" | "ewallet" | "credit_card";
+export type AccountType = "cash" | "bank" | "payroll" | "ewallet" | "credit_card";
 
 export interface Account {
   id: string;

@@ -133,9 +133,9 @@ export function DebtAdvisorPanel() {
 
   const handleSaveDraftPayroll = () => {
     if (!draftPayroll) return;
-    const defaultLiquid = state.accounts.find(
-      (a) => !a.isArchived && a.type !== "credit_card"
-    )?.id;
+    const defaultLiquid =
+      state.accounts.find((a) => !a.isArchived && a.type === "payroll")?.id ??
+      state.accounts.find((a) => !a.isArchived && a.type !== "credit_card")?.id;
     savePayrollProfile({
       ...draftPayroll,
       defaultDepositAccountId: defaultLiquid,
