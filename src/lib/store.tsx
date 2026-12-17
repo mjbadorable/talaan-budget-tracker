@@ -315,6 +315,7 @@ interface LedgerContextValue {
   updateLoan: (
     loanId: string,
     patch: {
+      category?: string;
       title: string;
       counterparty: string;
       monthlyAmountCents: number;
@@ -504,6 +505,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     (
       loanId: string,
       patch: {
+        category?: string;
         title: string;
         counterparty: string;
         monthlyAmountCents: number;
@@ -1078,6 +1080,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       loans: snapshot.loans.map((l) => ({
         id: l._id,
         kind: l.kind,
+        category: l.category,
         title: l.title,
         counterparty: l.counterparty,
         principalCents: l.principalCents,
@@ -1258,6 +1261,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
     (
       loanId: string,
       patch: {
+        category?: string;
         title: string;
         counterparty: string;
         monthlyAmountCents: number;

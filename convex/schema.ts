@@ -28,6 +28,7 @@ export default defineSchema({
       v.literal("cc_installment"),
       v.literal("receivable")
     ),
+    category: v.optional(v.string()),
     title: v.string(),
     counterparty: v.string(),
     principalCents: v.number(),

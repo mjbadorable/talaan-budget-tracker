@@ -283,6 +283,7 @@ export const addLoan = mutation({
       v.literal("cc_installment"),
       v.literal("receivable")
     ),
+    category: v.optional(v.string()),
     title: v.string(),
     counterparty: v.string(),
     principalCents: v.number(),
@@ -311,6 +312,7 @@ export const updateLoan = mutation({
   args: {
     sessionToken: v.optional(v.string()),
     loanId: v.id("loans"),
+    category: v.optional(v.string()),
     title: v.string(),
     counterparty: v.string(),
     monthlyAmountCents: v.number(),

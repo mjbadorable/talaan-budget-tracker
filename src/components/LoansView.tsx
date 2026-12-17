@@ -21,7 +21,7 @@ import {
   parsePHPToCents,
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
-import { EXPENSE_CATEGORIES } from "@/lib/types";
+import { EXPENSE_CATEGORIES, LOAN_CATEGORIES } from "@/lib/types";
 import type { Loan, LoanKind } from "@/lib/types";
 import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
 import { DebtAdvisorPanel } from "./DebtAdvisorPanel";
@@ -57,8 +57,15 @@ export function LoansView() {
   const [billAccountId, setBillAccountId] = useState("");
   const [billNote, setBillNote] = useState("");
 
+  // Category filter & sort state
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
+  const [sortBy, setSortBy] = useState<
+    "due_soon" | "balance_asc" | "balance_desc" | "monthly_desc" | "progress_desc"
+  >("due_soon");
+
   // Add Loan form state
   const [kind, setKind] = useState<LoanKind>("installment");
+  const [loanCategory, setLoanCategory] = useState<string>("Personal Loan");
   const [title, setTitle] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [monthlyStr, setMonthlyStr] = useState("");
@@ -113,7 +120,14 @@ export function LoansView() {
     };
   }, [state.loans, today]);
 
-  const filteredLoans = useMemo(() => {
+  const getEffectiveCategory = (loan: Loan): string => {
+    if (loan.category) return loan.category;
+    if (loan.kind === "cc_installment") return "Credit Card";
+    if (loan.kind === "receivable") return "Education / Family";
+    return "Personal Loan";
+  };
+
+  const tabBaseLoans = useMemo(() => {
     if (tab === "completed") {
       return state.loans.filter((l) => l.status === "completed");
     }
@@ -127,9 +141,45 @@ export function LoansView() {
     );
   }, [state.loans, tab]);
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const l of tabBaseLoans) {
+      const cat = getEffectiveCategory(l);
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    return counts;
+  }, [tabBaseLoans]);
+
+  const filteredLoans = useMemo(() => {
+    const byCategory =
+      categoryFilter === "All"
+        ? tabBaseLoans
+        : tabBaseLoans.filter((l) => getEffectiveCategory(l) === categoryFilter);
+
+    return [...byCategory].sort((a, b) => {
+      const sa = computeLoanSummary(a, today, state.settings.reminderLeadDays);
+      const sb = computeLoanSummary(b, today, state.settings.reminderLeadDays);
+      switch (sortBy) {
+        case "balance_asc":
+          return sa.remainingBalanceCents - sb.remainingBalanceCents;
+        case "balance_desc":
+          return sb.remainingBalanceCents - sa.remainingBalanceCents;
+        case "monthly_desc":
+          return b.monthlyAmountCents - a.monthlyAmountCents;
+        case "progress_desc":
+          return sb.progressPct - sa.progressPct;
+        default:
+          return (sa.nextDueDate ?? "9999-12-31").localeCompare(
+            sb.nextDueDate ?? "9999-12-31"
+          );
+      }
+    });
+  }, [tabBaseLoans, categoryFilter, sortBy, today, state.settings.reminderLeadDays]);
+
   const openEditLoan = (loan: Loan) => {
     setEditingLoan(loan);
     setKind(loan.kind);
+    setLoanCategory(getEffectiveCategory(loan));
     setTitle(loan.title);
     setCounterparty(loan.counterparty);
     setMonthlyStr((loan.monthlyAmountCents / 100).toString());
@@ -153,6 +203,7 @@ export function LoansView() {
 
     if (editingLoan) {
       updateLoan(editingLoan.id, {
+        category: loanCategory,
         title: title.trim(),
         counterparty: counterparty.trim(),
         monthlyAmountCents,
@@ -170,6 +221,7 @@ export function LoansView() {
     } else {
       addLoan({
         kind,
+        category: loanCategory,
         title: title.trim(),
         counterparty: counterparty.trim(),
         principalCents: monthlyAmountCents * terms,
@@ -380,13 +432,65 @@ export function LoansView() {
             })}
           </div>
         )
-      ) : filteredLoans.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
-          No entries in this tab yet. Click <strong>+ Add Loan</strong> to track one.
-        </div>
       ) : (
         <div className="space-y-4">
-          {filteredLoans.map((loan) => {
+          {/* Category Filter Pills & Sort Controls */}
+          {tabBaseLoans.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter("All")}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                    categoryFilter === "All"
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "bg-[var(--surface-muted)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  }`}
+                >
+                  All ({tabBaseLoans.length})
+                </button>
+                {LOAN_CATEGORIES.filter((c) => (categoryCounts.get(c) ?? 0) > 0).map(
+                  (cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                        categoryFilter === cat
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                          : "bg-[var(--surface-muted)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {cat} ({categoryCounts.get(cat)})
+                    </button>
+                  )
+                )}
+              </div>
+
+              <div className="w-full sm:w-52 shrink-0">
+                <PremiumSelect
+                  ariaLabel="Sort loans"
+                  value={sortBy}
+                  onChange={(v) => setSortBy(v as typeof sortBy)}
+                  options={[
+                    { value: "due_soon", label: "Sort: Soonest Due" },
+                    { value: "balance_asc", label: "Sort: Smallest Balance" },
+                    { value: "balance_desc", label: "Sort: Largest Balance" },
+                    { value: "monthly_desc", label: "Sort: Highest Monthly" },
+                    { value: "progress_desc", label: "Sort: Most Paid %" },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+
+          {filteredLoans.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
+              No loans match this category yet. Click <strong>+ Add Loan</strong> or switch back to <strong>All</strong>.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredLoans.map((loan) => {
             const summary = computeLoanSummary(
               loan,
               today,
@@ -409,6 +513,9 @@ export function LoansView() {
                       <h2 className="text-base font-semibold tracking-tight">
                         {loan.title}
                       </h2>
+                      <span className="rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[11px] font-medium">
+                        {getEffectiveCategory(loan)}
+                      </span>
                       <span className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
                         {loan.kind === "cc_installment"
                           ? "CC Installment"
@@ -573,6 +680,8 @@ export function LoansView() {
               </article>
             );
           })}
+            </div>
+          )}
         </div>
       )}
 
@@ -623,6 +732,15 @@ export function LoansView() {
                     {label}
                   </button>
                 ))}
+              </div>
+
+              <div>
+                <label className="block text-xs text-[var(--fg-muted)] mb-1">Category</label>
+                <PremiumSelect
+                  value={loanCategory}
+                  onChange={setLoanCategory}
+                  options={LOAN_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

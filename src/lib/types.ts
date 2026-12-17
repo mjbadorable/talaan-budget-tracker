@@ -19,6 +19,7 @@ export type LoanStatus = "active" | "completed" | "archived";
 export interface Loan {
   id: string;
   kind: LoanKind;
+  category?: string;
   title: string;
   counterparty: string;
   principalCents: number;
@@ -146,4 +147,14 @@ export const INCOME_CATEGORIES = [
   "Loan Repayment",
   "Bonus",
   "Other Income",
+] as const;
+
+export const LOAN_CATEGORIES = [
+  "Personal Loan",
+  "Credit Card",
+  "BNPL / E-Wallet",
+  "Gadget / Appliance",
+  "Vehicle / Housing",
+  "Education / Family",
+  "Other",
 ] as const;
