@@ -608,6 +608,68 @@ export const deleteTransaction = mutation({
   },
 });
 
+export const updateTransaction = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    txId: v.id("transactions"),
+    type: v.union(v.literal("expense"), v.literal("income")),
+    amountCents: v.number(),
+    category: v.string(),
+    accountId: v.id("accounts"),
+    occurredOn: v.string(),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { sessionToken, txId, ...next } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const oldTx = await ctx.db.get(txId);
+    if (!oldTx || oldTx.userId !== userId) {
+      throw new Error("Transaction not found.");
+    }
+
+    // 1. Reverse old balance effect
+    const oldAcc = await ctx.db.get(oldTx.accountId);
+    if (oldAcc && oldAcc.userId === userId) {
+      if (oldTx.type === "expense") {
+        await ctx.db.patch(oldTx.accountId, {
+          balanceCents:
+            oldAcc.type === "credit_card"
+              ? Math.max(0, oldAcc.balanceCents - oldTx.amountCents)
+              : oldAcc.balanceCents + oldTx.amountCents,
+        });
+      } else if (oldTx.type === "income") {
+        await ctx.db.patch(oldTx.accountId, {
+          balanceCents: oldAcc.balanceCents - oldTx.amountCents,
+        });
+      }
+    }
+
+    // 2. Apply new balance effect (re-read in case oldAcc === newAcc)
+    const newAcc = await ctx.db.get(next.accountId);
+    if (!newAcc || newAcc.userId !== userId) {
+      throw new Error("Account not found.");
+    }
+    if (next.type === "expense") {
+      await ctx.db.patch(next.accountId, {
+        balanceCents:
+          newAcc.type === "credit_card"
+            ? newAcc.balanceCents + next.amountCents
+            : newAcc.balanceCents - next.amountCents,
+      });
+    } else if (next.type === "income") {
+      await ctx.db.patch(next.accountId, {
+        balanceCents:
+          newAcc.type === "credit_card"
+            ? Math.max(0, newAcc.balanceCents - next.amountCents)
+            : newAcc.balanceCents + next.amountCents,
+      });
+    }
+
+    // 3. Patch transaction record
+    await ctx.db.patch(txId, next);
+  },
+});
+
 export const upsertBudgetCap = mutation({
   args: {
     sessionToken: v.optional(v.string()),

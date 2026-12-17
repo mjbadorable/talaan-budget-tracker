@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Download, SlidersHorizontal, TrendingDown, TrendingUp, X } from "lucide-react";
+import { Download, Pencil, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import {
   computePeriodReport,
   exportTransactionsCSV,
@@ -10,17 +10,32 @@ import {
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import { EXPENSE_CATEGORIES } from "@/lib/types";
-import type { BudgetPeriod } from "@/lib/types";
+import type { BudgetPeriod, Transaction } from "@/lib/types";
+import { EditTransactionModal } from "./EditTransactionModal";
 
 export function ReportsView() {
-  const { state, today, upsertBudgetCap } = useLedger();
+  const { state, today, upsertBudgetCap, deleteTransaction } = useLedger();
   const [period, setPeriod] = useState<BudgetPeriod>("weekly");
   const [editingBudgets, setEditingBudgets] = useState(false);
   const [draftCaps, setDraftCaps] = useState<Record<string, string>>({});
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+
+  const accountById = useMemo(
+    () => Object.fromEntries(state.accounts.map((a) => [a.id, a])),
+    [state.accounts]
+  );
 
   const report = useMemo(
     () => computePeriodReport(state.transactions, state.budgets, period, today),
     [state.transactions, state.budgets, period, today]
+  );
+
+  const periodTransactions = useMemo(
+    () =>
+      state.transactions
+        .filter((tx) => tx.occurredOn >= report.start && tx.occurredOn <= report.end)
+        .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn)),
+    [state.transactions, report.start, report.end]
   );
 
   const openBudgetEditor = () => {
@@ -224,6 +239,78 @@ export function ReportsView() {
           </div>
         )}
       </section>
+
+      {/* Editable Log Entries in this Window */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-tight">
+            Logged Entries ({periodTransactions.length})
+          </h2>
+          <span className="text-[11px] text-[var(--fg-muted)] tabular-nums">
+            {report.start} &ndash; {report.end}
+          </span>
+        </div>
+
+        {periodTransactions.length === 0 ? (
+          <p className="text-sm text-[var(--fg-muted)]">
+            No transactions logged in this window yet.
+          </p>
+        ) : (
+          <div className="divide-y divide-[var(--border)]">
+            {periodTransactions.map((tx) => (
+              <div
+                key={tx.id}
+                className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{tx.note || tx.category}</p>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    {tx.occurredOn} &middot; {tx.category} &middot;{" "}
+                    {accountById[tx.accountId]?.name ?? "Account"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      tx.type === "income"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : ""
+                    }`}
+                  >
+                    {tx.type === "income" ? "+" : "-"}
+                    {formatPHP(tx.amountCents)}
+                  </span>
+                  {(tx.type === "expense" || tx.type === "income") && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTx(tx)}
+                      aria-label="Edit entry"
+                      className="p-1 text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {tx.type !== "loan_payment" && (
+                    <button
+                      type="button"
+                      onClick={() => deleteTransaction(tx.id)}
+                      aria-label="Delete entry"
+                      className="p-1 text-[var(--fg-muted)] hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <EditTransactionModal
+        transaction={editingTx}
+        onClose={() => setEditingTx(null)}
+      />
 
       {/* Edit Budget Caps Modal */}
       {editingBudgets && (

@@ -335,6 +335,17 @@ interface LedgerContextValue {
   markBillPaid: (billId: string, accountId: string, paidDate?: string) => void;
   deleteBill: (billId: string) => void;
   logTransaction: (input: Omit<Transaction, "id">) => void;
+  updateTransaction: (
+    txId: string,
+    patch: {
+      type: "expense" | "income";
+      amountCents: number;
+      category: string;
+      accountId: string;
+      occurredOn: string;
+      note?: string;
+    }
+  ) => void;
   deleteTransaction: (txId: string) => void;
   payCreditCard: (fromAccountId: string, cardAccountId: string, amountCents: number, paidDate?: string) => void;
   upsertBudgetCap: (category: string, period: BudgetPeriod, limitCents: number) => void;
@@ -781,6 +792,71 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const updateTransaction = useCallback(
+    (
+      txId: string,
+      patch: {
+        type: "expense" | "income";
+        amountCents: number;
+        category: string;
+        accountId: string;
+        occurredOn: string;
+        note?: string;
+      }
+    ) => {
+      setState((prev) => {
+        const oldTx = prev.transactions.find((t) => t.id === txId);
+        if (!oldTx) return prev;
+
+        const afterReverse = prev.accounts.map((acc) => {
+          if (acc.id !== oldTx.accountId) return acc;
+          if (oldTx.type === "expense") {
+            return {
+              ...acc,
+              balanceCents:
+                acc.type === "credit_card"
+                  ? Math.max(0, acc.balanceCents - oldTx.amountCents)
+                  : acc.balanceCents + oldTx.amountCents,
+            };
+          }
+          if (oldTx.type === "income") {
+            return { ...acc, balanceCents: acc.balanceCents - oldTx.amountCents };
+          }
+          return acc;
+        });
+
+        const accounts = afterReverse.map((acc) => {
+          if (acc.id !== patch.accountId) return acc;
+          if (patch.type === "expense") {
+            return {
+              ...acc,
+              balanceCents:
+                acc.type === "credit_card"
+                  ? acc.balanceCents + patch.amountCents
+                  : acc.balanceCents - patch.amountCents,
+            };
+          }
+          return {
+            ...acc,
+            balanceCents:
+              acc.type === "credit_card"
+                ? Math.max(0, acc.balanceCents - patch.amountCents)
+                : acc.balanceCents + patch.amountCents,
+          };
+        });
+
+        return {
+          ...prev,
+          accounts,
+          transactions: prev.transactions.map((t) =>
+            t.id === txId ? { ...t, ...patch } : t
+          ),
+        };
+      });
+    },
+    []
+  );
+
   const deleteTransaction = useCallback((txId: string) => {
     setState((prev) => {
       const tx = prev.transactions.find((t) => t.id === txId);
@@ -982,6 +1058,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       markBillPaid,
       deleteBill,
       logTransaction,
+      updateTransaction,
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
@@ -1012,6 +1089,7 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       markBillPaid,
       deleteBill,
       logTransaction,
+      updateTransaction,
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
@@ -1049,6 +1127,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const markBillPaidMut = useMutation(api.ledger.markBillPaid);
   const deleteBillMut = useMutation(api.ledger.deleteBill);
   const logTxMut = useMutation(api.ledger.logTransaction);
+  const updateTxMut = useMutation(api.ledger.updateTransaction);
   const deleteTxMut = useMutation(api.ledger.deleteTransaction);
   const upsertBudgetMut = useMutation(api.ledger.upsertBudgetCap);
   const updateSettingsMut = useMutation(api.ledger.updateSettings);
@@ -1369,6 +1448,28 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
     [logTxMut, sessionToken]
   );
 
+  const updateTransaction = useCallback(
+    (
+      txId: string,
+      patch: {
+        type: "expense" | "income";
+        amountCents: number;
+        category: string;
+        accountId: string;
+        occurredOn: string;
+        note?: string;
+      }
+    ) => {
+      void updateTxMut({
+        sessionToken,
+        txId: txId as Id<"transactions">,
+        ...patch,
+        accountId: patch.accountId as Id<"accounts">,
+      });
+    },
+    [updateTxMut, sessionToken]
+  );
+
   const deleteTransaction = useCallback(
     (txId: string) => {
       void deleteTxMut({ sessionToken, txId: txId as Id<"transactions"> });
@@ -1488,6 +1589,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       markBillPaid,
       deleteBill,
       logTransaction,
+      updateTransaction,
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
@@ -1518,6 +1620,7 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       markBillPaid,
       deleteBill,
       logTransaction,
+      updateTransaction,
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,

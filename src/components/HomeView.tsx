@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -19,8 +20,10 @@ import {
   parseQuickLog,
 } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
+import type { Transaction } from "@/lib/types";
 import { AnimatedPeso } from "./MotionPrimitives";
 import { PremiumSelect } from "./PremiumControls";
+import { EditTransactionModal } from "./EditTransactionModal";
 
 interface HomeViewProps {
   onOpenQuickLog: () => void;
@@ -32,6 +35,7 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
   const [inlineInput, setInlineInput] = useState("");
   const [selectedQuickAccountId, setSelectedQuickAccountId] = useState<string>("");
   const [quickToast, setQuickToast] = useState<string | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const quickInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const activeAccounts = useMemo(
@@ -489,6 +493,16 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
                     {tx.type === "income" ? "+" : "-"}
                     {formatPHP(tx.amountCents)}
                   </span>
+                  {(tx.type === "expense" || tx.type === "income") && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTx(tx)}
+                      className="p-1 text-[var(--fg-muted)] hover:text-[var(--fg)] transition-colors duration-150"
+                      aria-label="Edit transaction"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   {tx.type !== "loan_payment" && (
                     <button
                       type="button"
@@ -505,6 +519,11 @@ export function HomeView({ onOpenQuickLog, onNavigate }: HomeViewProps) {
           </div>
         )}
       </section>
+
+      <EditTransactionModal
+        transaction={editingTx}
+        onClose={() => setEditingTx(null)}
+      />
     </div>
   );
 }
