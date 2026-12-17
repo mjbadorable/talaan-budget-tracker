@@ -115,39 +115,66 @@ export const getLedgerSnapshot = query({
   },
   handler: async (ctx, args) => {
     const userId = await requireOwnerUserId(ctx, args.sessionToken);
-    const [accounts, loans, loanPayments, transactions, budgets, bills, settings] =
-      await Promise.all([
-        ctx.db
-          .query("accounts")
-          .withIndex("by_user", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("loans")
-          .withIndex("by_user_status", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("loanPayments")
-          .withIndex("by_user_paidDate", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("transactions")
-          .withIndex("by_user_date", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("budgets")
-          .withIndex("by_user_period", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("bills")
-          .withIndex("by_user", (q) => q.eq("userId", userId))
-          .collect(),
-        ctx.db
-          .query("userSettings")
-          .withIndex("by_user", (q) => q.eq("userId", userId))
-          .unique(),
-      ]);
+    const [
+      accounts,
+      loans,
+      loanPayments,
+      transactions,
+      budgets,
+      bills,
+      settings,
+      payrollProfile,
+      coachMemories,
+    ] = await Promise.all([
+      ctx.db
+        .query("accounts")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("loans")
+        .withIndex("by_user_status", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("loanPayments")
+        .withIndex("by_user_paidDate", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("transactions")
+        .withIndex("by_user_date", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("budgets")
+        .withIndex("by_user_period", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("bills")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("userSettings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .unique(),
+      ctx.db
+        .query("payrollProfiles")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .unique(),
+      ctx.db
+        .query("coachMemories")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+    ]);
 
-    return { accounts, loans, loanPayments, transactions, budgets, bills, settings };
+    return {
+      accounts,
+      loans,
+      loanPayments,
+      transactions,
+      budgets,
+      bills,
+      settings,
+      payrollProfile,
+      coachMemories,
+    };
   },
 });
 
@@ -763,5 +790,99 @@ export const clearAllUserData = mutation({
     for (const row of accounts) await ctx.db.delete(row._id);
 
     return { cleared: true as const };
+  },
+});
+
+export const savePayrollProfile = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    label: v.string(),
+    grossPayCents: v.number(),
+    totalDeductionsCents: v.number(),
+    netPayCents: v.number(),
+    deductions: v.array(
+      v.object({
+        label: v.string(),
+        amountCents: v.number(),
+      })
+    ),
+    payouts: v.array(
+      v.object({
+        label: v.string(),
+        payDay: v.number(),
+        amountCents: v.number(),
+      })
+    ),
+    defaultDepositAccountId: v.optional(v.id("accounts")),
+    updatedAt: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    const existing = await ctx.db
+      .query("payrollProfiles")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, data);
+    } else {
+      await ctx.db.insert("payrollProfiles", { userId, ...data });
+    }
+
+    // Sync payday settings automatically from payroll payouts
+    const payDays = Array.from(
+      new Set(data.payouts.map((p) => p.payDay).filter((d) => d >= 1 && d <= 31))
+    ).sort((a, b) => a - b);
+    if (payDays.length > 0) {
+      const settings = await ctx.db
+        .query("userSettings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .unique();
+      const payCycle = payDays.length >= 2 ? "semi_monthly" : "monthly";
+      if (settings) {
+        await ctx.db.patch(settings._id, { payCycle, payDays });
+      } else {
+        await ctx.db.insert("userSettings", {
+          userId,
+          payCycle,
+          payDays,
+          reminderLeadDays: 3,
+          theme: "system",
+        });
+      }
+    }
+    return { saved: true as const };
+  },
+});
+
+export const addCoachMemory = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    kind: v.union(
+      v.literal("savings_goal"),
+      v.literal("rule"),
+      v.literal("note")
+    ),
+    title: v.string(),
+    targetCents: v.optional(v.number()),
+    createdAt: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { sessionToken, ...data } = args;
+    const userId = await requireOwnerUserId(ctx, sessionToken);
+    return ctx.db.insert("coachMemories", { userId, ...data });
+  },
+});
+
+export const deleteCoachMemory = mutation({
+  args: {
+    sessionToken: v.optional(v.string()),
+    memoryId: v.id("coachMemories"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireOwnerUserId(ctx, args.sessionToken);
+    const mem = await ctx.db.get(args.memoryId);
+    if (!mem || mem.userId !== userId) throw new Error("Memory not found.");
+    await ctx.db.delete(args.memoryId);
   },
 });

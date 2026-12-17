@@ -113,4 +113,39 @@ export default defineSchema({
     createdAt: v.number(),
     revokedAt: v.optional(v.number()),
   }).index("by_tokenHash", ["tokenHash"]),
+
+  payrollProfiles: defineTable({
+    userId: v.string(),
+    label: v.string(),
+    grossPayCents: v.number(),
+    totalDeductionsCents: v.number(),
+    netPayCents: v.number(),
+    deductions: v.array(
+      v.object({
+        label: v.string(),
+        amountCents: v.number(),
+      })
+    ),
+    payouts: v.array(
+      v.object({
+        label: v.string(),
+        payDay: v.number(),
+        amountCents: v.number(),
+      })
+    ),
+    defaultDepositAccountId: v.optional(v.id("accounts")),
+    updatedAt: v.string(),
+  }).index("by_user", ["userId"]),
+
+  coachMemories: defineTable({
+    userId: v.string(),
+    kind: v.union(
+      v.literal("savings_goal"),
+      v.literal("rule"),
+      v.literal("note")
+    ),
+    title: v.string(),
+    targetCents: v.optional(v.number()),
+    createdAt: v.string(),
+  }).index("by_user", ["userId"]),
 });

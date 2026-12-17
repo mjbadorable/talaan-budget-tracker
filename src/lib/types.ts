@@ -89,6 +89,37 @@ export interface RecurringBill {
   note?: string;
 }
 
+export interface PayrollDeduction {
+  label: string;
+  amountCents: number;
+}
+
+export interface PayrollPayout {
+  label: string;
+  /** Day of month (1..31; 30/31 automatically clamped to month-end). */
+  payDay: number;
+  amountCents: number;
+}
+
+export interface PayrollProfile {
+  label: string;
+  grossPayCents: number;
+  totalDeductionsCents: number;
+  netPayCents: number;
+  deductions: PayrollDeduction[];
+  payouts: PayrollPayout[];
+  defaultDepositAccountId?: string;
+  updatedAt: string;
+}
+
+export interface CoachMemory {
+  id: string;
+  kind: "savings_goal" | "rule" | "note";
+  title: string;
+  targetCents?: number;
+  createdAt: string;
+}
+
 export interface UserSettings {
   payCycle: "monthly" | "semi_monthly";
   payDays: number[];

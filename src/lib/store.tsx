@@ -17,8 +17,10 @@ import type {
   Account,
   BudgetCap,
   BudgetPeriod,
+  CoachMemory,
   Loan,
   LoanPayment,
+  PayrollProfile,
   RecurringBill,
   Transaction,
   UserSettings,
@@ -31,6 +33,8 @@ export interface LedgerState {
   transactions: Transaction[];
   budgets: BudgetCap[];
   bills: RecurringBill[];
+  payrollProfile: PayrollProfile | null;
+  coachMemories: CoachMemory[];
   settings: UserSettings;
 }
 
@@ -262,6 +266,8 @@ export function createSampleSeedState(anchorDate?: string): LedgerState {
     transactions,
     budgets,
     bills,
+    payrollProfile: null,
+    coachMemories: [],
     settings,
   };
 }
@@ -274,6 +280,8 @@ export function createEmptyState(): LedgerState {
     transactions: [],
     budgets: [],
     bills: [],
+    payrollProfile: null,
+    coachMemories: [],
     settings: {
       payCycle: "semi_monthly",
       payDays: [15, 30],
@@ -328,6 +336,9 @@ interface LedgerContextValue {
   deleteTransaction: (txId: string) => void;
   payCreditCard: (fromAccountId: string, cardAccountId: string, amountCents: number, paidDate?: string) => void;
   upsertBudgetCap: (category: string, period: BudgetPeriod, limitCents: number) => void;
+  savePayrollProfile: (profile: PayrollProfile) => void;
+  addCoachMemory: (input: Omit<CoachMemory, "id" | "createdAt">) => void;
+  deleteCoachMemory: (memoryId: string) => void;
   updateSettings: (patch: Partial<UserSettings>) => void;
   resetToEmpty: () => void;
   loadSampleData: () => void;
@@ -353,6 +364,8 @@ function readClientState(): LedgerState {
         clientCache = {
           ...parsed,
           bills: Array.isArray(parsed.bills) ? parsed.bills : [],
+          payrollProfile: parsed.payrollProfile ?? null,
+          coachMemories: Array.isArray(parsed.coachMemories) ? parsed.coachMemories : [],
         };
         return clientCache;
       }
@@ -849,6 +862,50 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const savePayrollProfile = useCallback((profile: PayrollProfile) => {
+    setState((prev) => {
+      const payDays = Array.from(
+        new Set(profile.payouts.map((p) => p.payDay).filter((d) => d >= 1 && d <= 31))
+      ).sort((a, b) => a - b);
+      return {
+        ...prev,
+        payrollProfile: profile,
+        settings:
+          payDays.length > 0
+            ? {
+                ...prev.settings,
+                payCycle: payDays.length >= 2 ? "semi_monthly" : "monthly",
+                payDays,
+              }
+            : prev.settings,
+      };
+    });
+  }, []);
+
+  const addCoachMemory = useCallback(
+    (input: Omit<CoachMemory, "id" | "createdAt">) => {
+      setState((prev) => ({
+        ...prev,
+        coachMemories: [
+          {
+            ...input,
+            id: createId("mem"),
+            createdAt: getManilaToday(),
+          },
+          ...prev.coachMemories,
+        ],
+      }));
+    },
+    []
+  );
+
+  const deleteCoachMemory = useCallback((memoryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      coachMemories: prev.coachMemories.filter((m) => m.id !== memoryId),
+    }));
+  }, []);
+
   const resetToEmpty = useCallback(() => {
     setState(() => createEmptyState());
   }, []);
@@ -886,6 +943,10 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
           transactions: parsed.transactions!,
           budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
           bills: Array.isArray(parsed.bills) ? parsed.bills : [],
+          payrollProfile: parsed.payrollProfile ?? null,
+          coachMemories: Array.isArray(parsed.coachMemories)
+            ? parsed.coachMemories
+            : [],
           settings: parsed.settings ?? prev.settings,
         }));
         return { ok: true };
@@ -920,6 +981,9 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
+      savePayrollProfile,
+      addCoachMemory,
+      deleteCoachMemory,
       updateSettings,
       resetToEmpty,
       loadSampleData,
@@ -947,6 +1011,9 @@ function LocalLedgerProvider({ children }: { children: React.ReactNode }) {
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
+      savePayrollProfile,
+      addCoachMemory,
+      deleteCoachMemory,
       updateSettings,
       resetToEmpty,
       loadSampleData,
@@ -982,6 +1049,9 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
   const upsertBudgetMut = useMutation(api.ledger.upsertBudgetCap);
   const updateSettingsMut = useMutation(api.ledger.updateSettings);
   const clearAllMut = useMutation(api.ledger.clearAllUserData);
+  const savePayrollMut = useMutation(api.ledger.savePayrollProfile);
+  const addMemoryMut = useMutation(api.ledger.addCoachMemory);
+  const deleteMemoryMut = useMutation(api.ledger.deleteCoachMemory);
 
   const today = useSyncExternalStore(
     noopSubscribe,
@@ -1057,6 +1127,26 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
         lastPaidMonth: b.lastPaidMonth,
         isActive: b.isActive,
         note: b.note,
+      })),
+      payrollProfile: snapshot.payrollProfile
+        ? {
+            label: snapshot.payrollProfile.label,
+            grossPayCents: snapshot.payrollProfile.grossPayCents,
+            totalDeductionsCents: snapshot.payrollProfile.totalDeductionsCents,
+            netPayCents: snapshot.payrollProfile.netPayCents,
+            deductions: snapshot.payrollProfile.deductions,
+            payouts: snapshot.payrollProfile.payouts,
+            defaultDepositAccountId:
+              snapshot.payrollProfile.defaultDepositAccountId,
+            updatedAt: snapshot.payrollProfile.updatedAt,
+          }
+        : null,
+      coachMemories: (snapshot.coachMemories ?? []).map((m) => ({
+        id: m._id,
+        kind: m.kind,
+        title: m.title,
+        targetCents: m.targetCents,
+        createdAt: m.createdAt,
       })),
       settings: snapshot.settings
         ? {
@@ -1314,6 +1404,48 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
     [updateSettingsMut, state.settings, sessionToken]
   );
 
+  const savePayrollProfile = useCallback(
+    (profile: PayrollProfile) => {
+      void savePayrollMut({
+        sessionToken,
+        label: profile.label,
+        grossPayCents: profile.grossPayCents,
+        totalDeductionsCents: profile.totalDeductionsCents,
+        netPayCents: profile.netPayCents,
+        deductions: profile.deductions,
+        payouts: profile.payouts,
+        defaultDepositAccountId: profile.defaultDepositAccountId
+          ? (profile.defaultDepositAccountId as Id<"accounts">)
+          : undefined,
+        updatedAt: profile.updatedAt,
+      });
+    },
+    [savePayrollMut, sessionToken]
+  );
+
+  const addCoachMemory = useCallback(
+    (input: Omit<CoachMemory, "id" | "createdAt">) => {
+      void addMemoryMut({
+        sessionToken,
+        kind: input.kind,
+        title: input.title,
+        targetCents: input.targetCents,
+        createdAt: getManilaToday(),
+      });
+    },
+    [addMemoryMut, sessionToken]
+  );
+
+  const deleteCoachMemory = useCallback(
+    (memoryId: string) => {
+      void deleteMemoryMut({
+        sessionToken,
+        memoryId: memoryId as Id<"coachMemories">,
+      });
+    },
+    [deleteMemoryMut, sessionToken]
+  );
+
   const resetToEmpty = useCallback(() => {
     void clearAllMut({ sessionToken });
   }, [clearAllMut, sessionToken]);
@@ -1352,6 +1484,9 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
+      savePayrollProfile,
+      addCoachMemory,
+      deleteCoachMemory,
       updateSettings,
       resetToEmpty,
       loadSampleData,
@@ -1379,6 +1514,9 @@ function ConvexLedgerProvider({ children }: { children: React.ReactNode }) {
       deleteTransaction,
       payCreditCard,
       upsertBudgetCap,
+      savePayrollProfile,
+      addCoachMemory,
+      deleteCoachMemory,
       updateSettings,
       resetToEmpty,
       loadSampleData,

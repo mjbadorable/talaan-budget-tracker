@@ -22,7 +22,7 @@ import type { Loan, RecurringBill } from "@/lib/types";
 interface CalendarEvent {
   id: string;
   date: string;
-  kind: "loan" | "bill" | "receivable" | "cc_due" | "cc_stmt";
+  kind: "loan" | "bill" | "receivable" | "cc_due" | "cc_stmt" | "payday";
   title: string;
   shortTitle: string;
   subtitle: string;
@@ -57,7 +57,7 @@ function formatCompactPHP(cents: number): string {
 }
 
 export function CalendarView() {
-  const { state, today, markLoanPaid, markBillPaid } = useLedger();
+  const { state, today, markLoanPaid, markBillPaid, logTransaction } = useLedger();
   const initial = parseISODate(today);
   const [year, setYear] = useState(initial.year);
   const [month, setMonth] = useState(initial.month);
@@ -155,11 +155,30 @@ export function CalendarView() {
       });
     }
 
+    // Plot saved Payroll Paydays (e.g., 15th Pay & Month-End Pay) every month
+    if (state.payrollProfile && state.payrollProfile.payouts.length > 0) {
+      for (const payout of state.payrollProfile.payouts) {
+        const payISO = toISODate(year, month, Math.min(payout.payDay, maxDay));
+        push({
+          id: `payday_${payout.payDay}_${ymKey}`,
+          date: payISO,
+          kind: "payday",
+          title: `Payday — ${payout.label}`,
+          shortTitle: `Payday +${formatCompactPHP(payout.amountCents)}`,
+          subtitle: `Payroll deposit (${state.payrollProfile.label})`,
+          amountCents: payout.amountCents,
+          isPaid: true,
+          isOverdue: false,
+        });
+      }
+    }
+
     return map;
   }, [
     state.loans,
     state.accounts,
     state.bills,
+    state.payrollProfile,
     state.settings.reminderLeadDays,
     year,
     month,
@@ -174,7 +193,13 @@ export function CalendarView() {
 
   const monthUnpaidTotalCents = useMemo(() => {
     return monthEventsList
-      .filter((ev) => !ev.isPaid && ev.kind !== "receivable" && ev.kind !== "cc_stmt")
+      .filter(
+        (ev) =>
+          !ev.isPaid &&
+          ev.kind !== "receivable" &&
+          ev.kind !== "cc_stmt" &&
+          ev.kind !== "payday"
+      )
       .reduce((sum, ev) => sum + (ev.amountCents ?? 0), 0);
   }, [monthEventsList]);
 
@@ -424,7 +449,7 @@ export function CalendarView() {
               <span className="h-2.5 w-2.5 rounded-sm bg-sky-500/80" /> Credit Card
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/80" /> Paid
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/80" /> Paid / Payday
             </span>
           </div>
         </section>
@@ -507,7 +532,27 @@ export function CalendarView() {
                       )}
                     </div>
 
-                    {ev.isPaid ? (
+                    {ev.kind === "payday" && liquidDefaultId && ev.amountCents ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          logTransaction({
+                            type: "income",
+                            amountCents: ev.amountCents!,
+                            category: "Salary",
+                            accountId:
+                              state.payrollProfile?.defaultDepositAccountId ??
+                              liquidDefaultId,
+                            occurredOn: ev.date,
+                            note: ev.title,
+                          })
+                        }
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-white py-1.5 text-xs font-medium hover:bg-emerald-500"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Log Payday Deposit
+                      </button>
+                    ) : ev.isPaid ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Paid
                       </span>

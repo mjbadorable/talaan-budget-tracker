@@ -3,35 +3,67 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bookmark,
+  Brain,
   CheckCircle2,
   CreditCard,
+  FileText,
   Flame,
+  Plus,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingDown,
+  Upload,
 } from "lucide-react";
 import { computeDebtAdvisor } from "@/lib/debtAdvisor";
 import type { PayoffStrategy } from "@/lib/debtAdvisor";
 import { formatPHP, parsePHPToCents } from "@/lib/finance";
+import { extractTextFromPayrollFile, parsePayrollText } from "@/lib/payrollParser";
 import { useLedger } from "@/lib/store";
+import type { CoachMemory, PayrollProfile } from "@/lib/types";
 
 export function DebtAdvisorPanel() {
-  const { state, today } = useLedger();
+  const {
+    state,
+    today,
+    savePayrollProfile,
+    addCoachMemory,
+    deleteCoachMemory,
+  } = useLedger();
 
-  // Auto-estimate monthly salary from logged income in current month if available
+  const savedPayroll = state.payrollProfile;
+
+  // Prefer saved Payroll Net Salary -> then current month logged income -> fallback ₱30,000
   const detectedMonthlyIncomeCents = useMemo(() => {
+    if (savedPayroll && savedPayroll.netPayCents > 0) {
+      return savedPayroll.netPayCents;
+    }
     const monthPrefix = today.slice(0, 7);
     const thisMonthIncome = state.transactions
       .filter((t) => t.type === "income" && t.occurredOn.startsWith(monthPrefix))
       .reduce((s, t) => s + t.amountCents, 0);
-    return thisMonthIncome > 0 ? thisMonthIncome : 3000000; // Default ₱30,000 editable
-  }, [state.transactions, today]);
+    return thisMonthIncome > 0 ? thisMonthIncome : 3000000;
+  }, [savedPayroll, state.transactions, today]);
 
-  const [salaryInput, setSalaryInput] = useState<string>(() =>
-    String(Math.round(detectedMonthlyIncomeCents / 100))
-  );
-  const [extraPesos, setExtraPesos] = useState<number>(2000);
+  const [salaryOverride, setSalaryOverride] = useState<string | null>(null);
+  const salaryInput =
+    salaryOverride ?? (detectedMonthlyIncomeCents / 100).toFixed(2);
+
+  const [extraPesos, setExtraPesos] = useState<number>(1500);
   const [strategy, setStrategy] = useState<PayoffStrategy>("snowball");
+
+  // Payroll uploader state
+  const [parsingPayroll, setParsingPayroll] = useState(false);
+  const [payrollError, setPayrollError] = useState<string | null>(null);
+  const [draftPayroll, setDraftPayroll] = useState<PayrollProfile | null>(null);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pastedText, setPastedText] = useState("");
+
+  // Coach Memory form state
+  const [memKind, setMemKind] = useState<CoachMemory["kind"]>("savings_goal");
+  const [memTitle, setMemTitle] = useState("");
+  const [memTargetStr, setMemTargetStr] = useState("");
 
   const monthlyIncomeCents = parsePHPToCents(salaryInput);
   const extraMonthlyCents = Math.max(0, Math.round(extraPesos * 100));
@@ -58,6 +90,75 @@ export function DebtAdvisorPanel() {
     ]
   );
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPayrollError(null);
+    setParsingPayroll(true);
+    try {
+      const text = await extractTextFromPayrollFile(file);
+      const parsed = parsePayrollText(text, today);
+      if (parsed.netPayCents <= 0 && parsed.grossPayCents <= 0) {
+        setPayrollError(
+          "Could not read amounts from that file (it may be a scanned image PDF). Try pasting the payslip text below."
+        );
+        setShowPasteBox(true);
+      } else {
+        setDraftPayroll(parsed);
+      }
+    } catch (err) {
+      setPayrollError(
+        err instanceof Error ? err.message : "Failed to parse payroll file."
+      );
+      setShowPasteBox(true);
+    } finally {
+      setParsingPayroll(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleParsePasted = () => {
+    if (!pastedText.trim()) return;
+    setPayrollError(null);
+    const parsed = parsePayrollText(pastedText, today);
+    if (parsed.netPayCents <= 0 && parsed.grossPayCents <= 0) {
+      setPayrollError("No peso figures found in the pasted text.");
+      return;
+    }
+    setDraftPayroll(parsed);
+    setPastedText("");
+    setShowPasteBox(false);
+  };
+
+  const handleSaveDraftPayroll = () => {
+    if (!draftPayroll) return;
+    const defaultLiquid = state.accounts.find(
+      (a) => !a.isArchived && a.type !== "credit_card"
+    )?.id;
+    savePayrollProfile({
+      ...draftPayroll,
+      defaultDepositAccountId: defaultLiquid,
+      updatedAt: today,
+    });
+    setSalaryOverride(null);
+    setDraftPayroll(null);
+  };
+
+  const handleAddMemory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memTitle.trim()) return;
+    const targetCents = memTargetStr.trim()
+      ? parsePHPToCents(memTargetStr)
+      : undefined;
+    addCoachMemory({
+      kind: memKind,
+      title: memTitle.trim(),
+      targetCents: targetCents && targetCents > 0 ? targetCents : undefined,
+    });
+    setMemTitle("");
+    setMemTargetStr("");
+  };
+
   const healthMeta =
     report.healthGrade === "high_pressure"
       ? {
@@ -79,6 +180,19 @@ export function DebtAdvisorPanel() {
 
   const HealthIcon = healthMeta.icon;
 
+  // Per-payday savings split if payroll payouts are saved
+  const perPaydaySplit = useMemo(() => {
+    if (!savedPayroll || savedPayroll.payouts.length === 0) return null;
+    const count = savedPayroll.payouts.length;
+    const loanShare = Math.round(report.monthlyLoanLoadCents / count);
+    const billsShare = Math.round(report.monthlyBillsCents / count);
+    const saveShare = Math.max(
+      0,
+      Math.round(report.recommendedExtraCents / count)
+    );
+    return { loanShare, billsShare, saveShare };
+  }, [savedPayroll, report]);
+
   return (
     <div className="space-y-5">
       {/* Supervisor Brief Hero */}
@@ -90,10 +204,12 @@ export function DebtAdvisorPanel() {
             </span>
             <div>
               <h2 className="text-sm font-semibold tracking-tight leading-none">
-                Financial Supervisor
+                AI Financial Supervisor
               </h2>
               <p className="text-[11px] text-[var(--fg-muted)] mt-0.5">
-                Live debt strategy calculated from your exact loans, bills &amp; salary
+                {savedPayroll
+                  ? `Synced to ${savedPayroll.label} payroll (${formatPHP(savedPayroll.netPayCents)} net/mo)`
+                  : "Attach your payroll PDF/CSV to automate paydays & savings strategy"}
               </p>
             </div>
           </div>
@@ -106,7 +222,6 @@ export function DebtAdvisorPanel() {
           </span>
         </div>
 
-        {/* Grounded Supervisor Guidance Bullets */}
         <div className="space-y-2">
           {report.supervisorBrief.map((line, i) => (
             <p
@@ -120,6 +235,288 @@ export function DebtAdvisorPanel() {
         </div>
       </section>
 
+      {/* Payroll Reader & Breakdown Card */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-emerald-500" />
+            <div>
+              <h3 className="text-sm font-semibold tracking-tight">
+                Payroll Reader &amp; Payday Schedule
+              </h3>
+              <p className="text-[11px] text-[var(--fg-muted)]">
+                Upload PDF, CSV, or TXT payslip (parsed privately in your browser) to plot paydays on the Calendar.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPasteBox((v) => !v)}
+              className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+            >
+              Paste Text
+            </button>
+            <label className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] px-3.5 py-1.5 text-xs font-medium cursor-pointer hover:opacity-90">
+              <Upload className="h-3.5 w-3.5" />
+              {parsingPayroll ? "Reading..." : "Attach Payroll"}
+              <input
+                type="file"
+                accept=".pdf,.txt,.csv,application/pdf,text/plain,text/csv"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {payrollError && (
+          <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+            {payrollError}
+          </p>
+        )}
+
+        {showPasteBox && (
+          <div className="space-y-2">
+            <textarea
+              rows={4}
+              value={pastedText}
+              onChange={(e) => setPastedText(e.target.value)}
+              placeholder="Paste payslip lines (Gross Pay, SSS, PhilHealth, Pag-IBIG, Net Salary, 15th Pay, Month End Pay)..."
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleParsePasted}
+              className="rounded-xl bg-emerald-600 text-white px-4 py-1.5 text-xs font-semibold"
+            >
+              Extract Breakdown
+            </button>
+          </div>
+        )}
+
+        {/* Parsed Draft Review Preview */}
+        {draftPayroll && (
+          <div className="rounded-xl border border-emerald-500/50 bg-emerald-500/[0.06] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Extracted Breakdown &mdash; {draftPayroll.label}
+              </p>
+              <button
+                type="button"
+                onClick={handleSaveDraftPayroll}
+                className="rounded-lg bg-emerald-600 text-white px-3 py-1.5 text-xs font-semibold hover:bg-emerald-500"
+              >
+                Save &amp; Plot Paydays
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+              <div className="rounded-lg bg-[var(--surface)] p-2.5 border border-[var(--border)]">
+                <span className="text-[var(--fg-muted)] block">Gross Pay</span>
+                <strong>{formatPHP(draftPayroll.grossPayCents)}</strong>
+              </div>
+              <div className="rounded-lg bg-[var(--surface)] p-2.5 border border-[var(--border)]">
+                <span className="text-[var(--fg-muted)] block">Deductions</span>
+                <strong className="text-rose-600 dark:text-rose-400">
+                  -{formatPHP(draftPayroll.totalDeductionsCents)}
+                </strong>
+              </div>
+              <div className="rounded-lg bg-[var(--surface)] p-2.5 border border-[var(--border)]">
+                <span className="text-[var(--fg-muted)] block">Net Salary</span>
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {formatPHP(draftPayroll.netPayCents)}
+                </strong>
+              </div>
+            </div>
+            {draftPayroll.deductions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                {draftPayroll.deductions.map((d) => (
+                  <span
+                    key={d.label}
+                    className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5"
+                  >
+                    {d.label}: {formatPHP(d.amountCents)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+              {draftPayroll.payouts.map((p) => (
+                <span
+                  key={p.label}
+                  className="rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 font-medium"
+                >
+                  Day {p.payDay} ({p.label}): {formatPHP(p.amountCents)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Saved Active Payroll Breakdown */}
+        {savedPayroll && !draftPayroll && (
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
+              <div className="rounded-xl bg-[var(--surface-muted)] p-3">
+                <span className="text-[var(--fg-muted)] block">Gross Pay</span>
+                <span className="text-sm font-semibold">
+                  {formatPHP(savedPayroll.grossPayCents)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[var(--surface-muted)] p-3">
+                <span className="text-[var(--fg-muted)] block">Deductions</span>
+                <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                  -{formatPHP(savedPayroll.totalDeductionsCents)}
+                </span>
+              </div>
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3">
+                <span className="text-emerald-700 dark:text-emerald-400 block font-medium">
+                  Net Monthly
+                </span>
+                <span className="text-sm font-semibold">
+                  {formatPHP(savedPayroll.netPayCents)}
+                </span>
+              </div>
+            </div>
+
+            {savedPayroll.deductions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                {savedPayroll.deductions.map((d) => (
+                  <span
+                    key={d.label}
+                    className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[var(--fg-muted)]"
+                  >
+                    {d.label}: <strong className="text-[var(--fg)]">{formatPHP(d.amountCents)}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Per-Payday Allocation Guide */}
+            {perPaydaySplit && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                {savedPayroll.payouts.map((payout) => {
+                  const safeSpendThisCut =
+                    payout.amountCents -
+                    perPaydaySplit.loanShare -
+                    perPaydaySplit.billsShare -
+                    perPaydaySplit.saveShare;
+                  return (
+                    <div
+                      key={payout.label}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs space-y-1.5 tabular-nums"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">
+                          Day {payout.payDay} &middot; {payout.label}
+                        </span>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          +{formatPHP(payout.amountCents)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--fg-muted)]">
+                        Set aside {formatPHP(perPaydaySplit.loanShare + perPaydaySplit.billsShare)} for loans/bills &middot; Save{" "}
+                        {formatPHP(perPaydaySplit.saveShare)} &middot; Daily living:{" "}
+                        <strong className="text-[var(--fg)]">
+                          {formatPHP(Math.max(0, safeSpendThisCut))}
+                        </strong>
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* AI Coach Memory & Savings Goals */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Brain className="h-4 w-4 text-emerald-500" />
+          <div>
+            <h3 className="text-sm font-semibold tracking-tight">
+              Coach Memory &amp; Savings Rules
+            </h3>
+            <p className="text-[11px] text-[var(--fg-muted)]">
+              Save your personal savings targets and money rules so Talaan remembers them every payday.
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleAddMemory}
+          className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+        >
+          <select
+            value={memKind}
+            onChange={(e) => setMemKind(e.target.value as CoachMemory["kind"])}
+            aria-label="Memory type"
+            className="sm:col-span-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs font-medium"
+          >
+            <option value="savings_goal">Savings Goal</option>
+            <option value="rule">Money Rule</option>
+            <option value="note">Coach Note</option>
+          </select>
+          <input
+            value={memTitle}
+            onChange={(e) => setMemTitle(e.target.value)}
+            placeholder="e.g. Save ₱1,500 every 15th & 30th for Emergency Fund"
+            className="sm:col-span-5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+          />
+          <input
+            inputMode="decimal"
+            value={memTargetStr}
+            onChange={(e) => setMemTargetStr(e.target.value)}
+            placeholder="Target ₱ (opt)"
+            className="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs tabular-nums"
+          />
+          <button
+            type="submit"
+            disabled={!memTitle.trim()}
+            className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] py-2 text-xs font-medium disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Remember
+          </button>
+        </form>
+
+        {state.coachMemories.length === 0 ? (
+          <p className="text-xs text-[var(--fg-muted)]">
+            No saved goals yet. Add a savings goal or spending rule above.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {state.coachMemories.map((mem) => (
+              <div
+                key={mem.id}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bookmark className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-medium truncate">{mem.title}</p>
+                    <p className="text-[10px] text-[var(--fg-muted)] capitalize">
+                      {mem.kind.replace("_", " ")}
+                      {mem.targetCents ? ` · Target ${formatPHP(mem.targetCents)}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => deleteCoachMemory(mem.id)}
+                  aria-label="Delete memory"
+                  className="p-1 text-[var(--fg-muted)] hover:text-rose-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Interactive Strategy Controls */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -131,8 +528,8 @@ export function DebtAdvisorPanel() {
               type="text"
               inputMode="decimal"
               value={salaryInput}
-              onChange={(e) => setSalaryInput(e.target.value)}
-              placeholder="30000"
+              onChange={(e) => setSalaryOverride(e.target.value)}
+              placeholder="15356.89"
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm font-semibold tabular-nums"
             />
             <p className="text-[11px] text-[var(--fg-muted)] mt-1 tabular-nums">
@@ -217,7 +614,6 @@ export function DebtAdvisorPanel() {
           </button>
         </div>
 
-        {/* Payoff Projection Comparison */}
         {report.priorityPlan.length > 0 && (
           <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[var(--border)] text-xs tabular-nums">
             <div className="rounded-xl bg-[var(--surface-muted)] p-3">
