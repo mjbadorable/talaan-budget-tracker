@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   Bookmark,
@@ -9,7 +10,10 @@ import {
   CreditCard,
   FileText,
   Flame,
+  MessageSquareText,
   Plus,
+  RotateCcw,
+  Send,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -21,9 +25,23 @@ import type { PayoffStrategy } from "@/lib/debtAdvisor";
 import { formatPHP, parsePHPToCents } from "@/lib/finance";
 import { extractTextFromPayrollFile, parsePayrollText } from "@/lib/payrollParser";
 import { useLedger } from "@/lib/store";
+import {
+  answerSupervisorQuestion,
+  generateWelcomeMessage,
+  STARTER_PROMPTS,
+} from "@/lib/supervisorChat";
+import type { SupervisorContext, SupervisorReply } from "@/lib/supervisorChat";
 import type { CoachMemory, PayrollProfile } from "@/lib/types";
 import { PremiumSelect } from "./PremiumControls";
-import { SpringProgressBar } from "./MotionPrimitives";
+import { IOS_SPRING, SpringProgressBar } from "./MotionPrimitives";
+
+interface ChatMessage {
+  id: string;
+  role: "user" | "supervisor";
+  text: string;
+  highlights?: string[];
+  followUps?: string[];
+}
 
 export function DebtAdvisorPanel() {
   const {
@@ -73,6 +91,11 @@ export function DebtAdvisorPanel() {
   const [depositAmountStr, setDepositAmountStr] = useState("");
   const [depositFromAccountId, setDepositFromAccountId] = useState<string>("none");
 
+  // Interactive Financial Supervisor Chat state
+  const [chatInput, setChatInput] = useState("");
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
   const liquidAccounts = useMemo(
     () =>
       state.accounts.filter((a) => !a.isArchived && a.type !== "credit_card"),
@@ -95,6 +118,74 @@ export function DebtAdvisorPanel() {
 
   const monthlyIncomeCents = parsePHPToCents(salaryInput);
   const extraMonthlyCents = Math.max(0, Math.round(extraPesos * 100));
+
+  const supervisorCtx = useMemo<SupervisorContext>(
+    () => ({
+      accounts: state.accounts,
+      loans: state.loans,
+      bills: state.bills,
+      transactions: state.transactions,
+      budgets: state.budgets,
+      payrollProfile: state.payrollProfile,
+      coachMemories: state.coachMemories,
+      payDays: state.settings.payDays,
+      monthlyIncomeCents,
+      extraMonthlyCents,
+      strategy,
+      today,
+    }),
+    [
+      state.accounts,
+      state.loans,
+      state.bills,
+      state.transactions,
+      state.budgets,
+      state.payrollProfile,
+      state.coachMemories,
+      state.settings.payDays,
+      monthlyIncomeCents,
+      extraMonthlyCents,
+      strategy,
+      today,
+    ]
+  );
+
+  const welcomeMessage = useMemo<SupervisorReply>(
+    () => generateWelcomeMessage(supervisorCtx),
+    [supervisorCtx]
+  );
+
+  const askSupervisor = (questionText: string) => {
+    const trimmed = questionText.trim();
+    if (!trimmed) return;
+    const reply = answerSupervisorQuestion(trimmed, supervisorCtx);
+    setChatHistory((prev) => {
+      const nextIdx = prev.length;
+      return [
+        ...prev,
+        { id: `u_${nextIdx}`, role: "user", text: trimmed },
+        {
+          id: `s_${nextIdx + 1}`,
+          role: "supervisor",
+          text: reply.text,
+          highlights: reply.highlights,
+          followUps: reply.followUps,
+        },
+      ];
+    });
+    setChatInput("");
+    window.setTimeout(() => {
+      chatScrollRef.current?.scrollTo({
+        top: chatScrollRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }, 60);
+  };
+
+  const handleChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    askSupervisor(chatInput);
+  };
 
   const report = useMemo(
     () =>
@@ -261,6 +352,147 @@ export function DebtAdvisorPanel() {
             </p>
           ))}
         </div>
+      </section>
+
+      {/* Interactive Financial Supervisor Chat */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="h-7 w-7 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <MessageSquareText className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-semibold tracking-tight leading-none">
+                Chat with Your Financial Supervisor
+              </h3>
+              <p className="text-[11px] text-[var(--fg-muted)] mt-0.5">
+                Ask about loan strategy, extra payments, payday splits, or whether you can afford a purchase.
+              </p>
+            </div>
+          </div>
+          {chatHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setChatHistory([])}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset
+            </button>
+          )}
+        </div>
+
+        {/* Message Thread */}
+        <div
+          ref={chatScrollRef}
+          className="max-h-[360px] overflow-y-auto space-y-3 pr-1"
+        >
+          {/* Live Welcome Bubble */}
+          <div className="rounded-2xl rounded-tl-md border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2.5 max-w-[92%]">
+            <p className="text-xs sm:text-sm leading-relaxed">
+              {welcomeMessage.text}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {welcomeMessage.highlights.map((h) => (
+                <span
+                  key={h}
+                  className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--fg)]/85"
+                >
+                  {h}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Conversation History */}
+          {chatHistory.map((msg, idx) => {
+            const isUser = msg.role === "user";
+            const isLatest = idx === chatHistory.length - 1;
+            return (
+              <motion.div
+                key={msg.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={IOS_SPRING}
+                className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+              >
+                <div
+                  className={`rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed max-w-[92%] space-y-2 ${
+                    isUser
+                      ? "rounded-tr-md bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "rounded-tl-md border border-[var(--border)] bg-[var(--bg)]"
+                  }`}
+                >
+                  <p>{msg.text}</p>
+                  {!isUser && msg.highlights && msg.highlights.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-[var(--border)]">
+                      {msg.highlights.map((h) => (
+                        <p
+                          key={h}
+                          className="text-[11px] text-[var(--fg-muted)] tabular-nums flex items-start gap-1.5"
+                        >
+                          <span className="text-emerald-500 font-bold">&bull;</span>
+                          <span>{h}</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {!isUser && isLatest && msg.followUps && msg.followUps.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {msg.followUps.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => askSupervisor(prompt)}
+                        className="rounded-full border border-emerald-500/35 bg-emerald-500/[0.06] px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15 transition-colors"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </motion.div>
+            );
+          })}
+        </div>
+
+        {/* Starter Strategy Prompt Chips */}
+        {chatHistory.length === 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {STARTER_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => askSupervisor(prompt)}
+                className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11px] font-medium text-[var(--fg-muted)] hover:text-[var(--fg)] hover:border-emerald-500/50 transition-colors"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Chat Input */}
+        <form onSubmit={handleChatSubmit} className="flex items-center gap-2 pt-1">
+          <input
+            type="text"
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder='Ask e.g. "Which loan first?", "I got a ₱5k bonus", or "Can I afford ₱2,000?"'
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs sm:text-sm focus:outline-none focus:border-emerald-500/60"
+          />
+          <button
+            type="submit"
+            disabled={!chatInput.trim()}
+            aria-label="Send question"
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 text-xs font-semibold disabled:opacity-35 transition-all active:scale-95"
+          >
+            <Send className="h-3.5 w-3.5" />
+            Ask
+          </button>
+        </form>
       </section>
 
       {/* Payroll Reader & Breakdown Card */}
