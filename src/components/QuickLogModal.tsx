@@ -5,6 +5,7 @@ import { X, Sparkles } from "lucide-react";
 import { formatPHP, parsePHPToCents, parseQuickLog } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/lib/types";
+import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
 
 interface QuickLogModalProps {
   open: boolean;
@@ -220,12 +221,11 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
               </div>
               <div>
                 <label className="block text-xs text-[var(--fg-muted)] mb-1">Date</label>
-                <input
-                  type="date"
-                  required
+                <PremiumDatePicker
                   value={occurredOn}
-                  onChange={(e) => setOccurredOn(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                  todayISO={today}
+                  ariaLabel="Transaction date"
+                  onChange={setOccurredOn}
                 />
               </div>
             </div>
@@ -233,31 +233,23 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs text-[var(--fg-muted)] mb-1">Category</label>
-                <select
+                <PremiumSelect
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                >
-                  {categories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategory}
+                  options={categories.map((c) => ({ value: c, label: c }))}
+                />
               </div>
               <div>
                 <label className="block text-xs text-[var(--fg-muted)] mb-1">Wallet / Card</label>
-                <select
-                  value={accountId || activeAccounts[0]?.id}
-                  onChange={(e) => setAccountId(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                >
-                  {activeAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                <PremiumSelect
+                  value={accountId || activeAccounts[0]?.id || ""}
+                  onChange={setAccountId}
+                  options={activeAccounts.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sublabel: formatPHP(a.balanceCents),
+                  }))}
+                />
               </div>
             </div>
 

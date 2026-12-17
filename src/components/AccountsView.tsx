@@ -14,6 +14,7 @@ import {
 import { computeCardMetrics, formatPHP, parsePHPToCents } from "@/lib/finance";
 import { useLedger } from "@/lib/store";
 import type { Account, AccountType } from "@/lib/types";
+import { PremiumSelect } from "./PremiumControls";
 
 export function AccountsView() {
   const {
@@ -515,17 +516,15 @@ export function AccountsView() {
             <form onSubmit={handlePayCard} className="space-y-3.5">
               <div>
                 <label className="block text-xs text-[var(--fg-muted)] mb-1">Pay From Wallet</label>
-                <select
-                  value={payFromId}
-                  onChange={(e) => setPayFromId(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                >
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} ({formatPHP(w.balanceCents)})
-                    </option>
-                  ))}
-                </select>
+                <PremiumSelect
+                  value={payFromId || wallets[0]?.id || ""}
+                  onChange={setPayFromId}
+                  options={wallets.map((w) => ({
+                    value: w.id,
+                    label: w.name,
+                    sublabel: formatPHP(w.balanceCents),
+                  }))}
+                />
               </div>
               <div>
                 <label className="block text-xs text-[var(--fg-muted)] mb-1">Amount (₱)</label>

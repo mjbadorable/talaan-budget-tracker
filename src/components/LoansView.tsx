@@ -21,6 +21,7 @@ import {
 import { useLedger } from "@/lib/store";
 import { EXPENSE_CATEGORIES } from "@/lib/types";
 import type { Loan, LoanKind } from "@/lib/types";
+import { PremiumDatePicker, PremiumSelect } from "./PremiumControls";
 
 export function LoansView() {
   const {
@@ -672,16 +673,15 @@ export function LoansView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--fg-muted)] mb-1">First Due Date</label>
-                  <input
-                    required
-                    type="date"
+                  <PremiumDatePicker
                     value={startDate}
-                    onChange={(e) => {
-                      setStartDate(e.target.value);
-                      const d = Number(e.target.value.slice(8, 10));
+                    todayISO={today}
+                    ariaLabel="First Due Date"
+                    onChange={(iso) => {
+                      setStartDate(iso);
+                      const d = Number(iso.slice(8, 10));
                       if (d >= 1 && d <= 31) setDueDay(String(d));
                     }}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
@@ -703,33 +703,33 @@ export function LoansView() {
                   <label className="block text-xs text-[var(--fg-muted)] mb-1">
                     {kind === "receivable" ? "Deposit Wallet" : "Default Payment Wallet"}
                   </label>
-                  <select
-                    value={defaultAccountId}
-                    onChange={(e) => setDefaultAccountId(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                  >
-                    {liquidAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
+                  <PremiumSelect
+                    value={defaultAccountId || liquidAccounts[0]?.id || ""}
+                    onChange={setDefaultAccountId}
+                    placeholder="Choose wallet"
+                    emptyText="Add a wallet in Cards tab first"
+                    options={liquidAccounts.map((a) => ({
+                      value: a.id,
+                      label: a.name,
+                      sublabel: `${a.type.toUpperCase()} · ${formatPHP(a.balanceCents)}`,
+                    }))}
+                  />
                 </div>
 
                 {kind === "cc_installment" && (
                   <div>
                     <label className="block text-xs text-[var(--fg-muted)] mb-1">Linked Credit Card</label>
-                    <select
-                      value={linkedCardId}
-                      onChange={(e) => setLinkedCardId(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                    >
-                      {creditCards.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                    <PremiumSelect
+                      value={linkedCardId || creditCards[0]?.id || ""}
+                      onChange={setLinkedCardId}
+                      placeholder="Choose credit card"
+                      emptyText="Add a credit card first"
+                      options={creditCards.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                        sublabel: `Limit ${formatPHP(c.creditLimitCents ?? 0)}`,
+                      }))}
+                    />
                   </div>
                 )}
               </div>
@@ -814,31 +814,27 @@ export function LoansView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--fg-muted)] mb-1">Category</label>
-                  <select
+                  <PremiumSelect
                     value={billCategory}
-                    onChange={(e) => setBillCategory(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                  >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setBillCategory}
+                    options={EXPENSE_CATEGORIES.map((c) => ({
+                      value: c,
+                      label: c,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--fg-muted)] mb-1">Payment Wallet</label>
-                  <select
-                    value={billAccountId}
-                    onChange={(e) => setBillAccountId(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-                  >
-                    {liquidAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
+                  <PremiumSelect
+                    value={billAccountId || liquidAccounts[0]?.id || ""}
+                    onChange={setBillAccountId}
+                    placeholder="Choose wallet"
+                    options={liquidAccounts.map((a) => ({
+                      value: a.id,
+                      label: a.name,
+                      sublabel: formatPHP(a.balanceCents),
+                    }))}
+                  />
                 </div>
               </div>
               <button
